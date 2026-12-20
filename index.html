@@ -325,14 +325,13 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       zoomControl: true,
       attributionControl: true
     });
-    window.L.tileLayer(
-      "https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png",
-      {
-        attribution: "&copy; OpenStreetMap &copy; CARTO",
-        subdomains: "abcd",
-        maxZoom: 19
-      }
-    ).addTo(map);
+   window.L.tileLayer(
+  "https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&lang=ru_RU",
+  {
+    attribution: "© Яндекс",
+    maxZoom: 19
+  }
+).addTo(map);
     layerRef.current = window.L.layerGroup().addTo(map);
     mapRef.current = map;
     setTimeout(() => map.invalidateSize(), 150);
