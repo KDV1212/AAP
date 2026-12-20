@@ -16,11 +16,6 @@
 <script>if (!window.Babel) document.write('<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"><\/script>');</script>
 
 <style>
- .leaflet-control-attribution .leaflet-attribution-flag,
-.leaflet-control-attribution svg,
-.leaflet-control-attribution a[href*="leafletjs.com"] {
-  display: none !important;
-}
   * { box-sizing: border-box; }
   body { margin: 0; background: #0d1117; color: #e6edf3;
          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -60,6 +55,9 @@
   .leaflet-container { background: #0d1117; font-family: inherit; }
   .leaflet-tooltip { background: #161b22; border: 1px solid #30363d; color: #e6edf3; box-shadow: none; }
   .leaflet-tooltip-top:before { border-top-color: #30363d; }
+  .leaflet-control-attribution .leaflet-attribution-flag,
+  .leaflet-control-attribution svg,
+  .leaflet-control-attribution a[href*="leafletjs.com"] { display: none !important; }
   .map-controls { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 4px; z-index: 500; }
   .map-btn { background: rgba(22,27,34,0.92); border: 1px solid #30363d; color: #e6edf3;
              padding: 5px 9px; border-radius: 6px; font-size: 12px; cursor: pointer; }
@@ -81,11 +79,11 @@
   .stat .lbl { font-size: 11px; color: #8b949e; margin-top: 2px; }
   .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   @media (max-width: 820px) { .two-col { grid-template-columns: 1fr; } }
-  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 5px; font-size: 12px; }
-  .bar-label { width: 150px; color: #c9d1d9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .bar-row { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 12px; }
+  .bar-label { width: 170px; color: #c9d1d9; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .bar-track { flex: 1; height: 9px; background: #0d1117; border: 1px solid #30363d; border-radius: 5px; overflow: hidden; }
   .bar-fill { height: 100%; background: #58a6ff; }
-  .bar-val { width: 36px; text-align: right; color: #8b949e; }
+  .bar-val { width: 78px; text-align: right; color: #8b949e; white-space: nowrap; }
   .factor-web { width: 100%; height: auto; background: #0d1117; border: 1px solid #30363d; border-radius: 8px; display: block; }
   .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   @media (max-width: 760px) { .form-grid { grid-template-columns: 1fr; } }
@@ -103,6 +101,7 @@
   .muted { color: #6e7681; font-size: 12px; }
   .warn { background: #2d2a1f; border: 1px solid #d29922; color: #f0d58a; padding: 8px 10px; border-radius: 8px; font-size: 12px; margin-bottom: 10px; }
   .file-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+  .hint-box { background: #0d1117; border: 1px dashed #30363d; border-radius: 8px; padding: 8px 10px; font-size: 11px; color: #8b949e; line-height: 1.45; margin-bottom: 10px; }
   @media print { .no-print { display: none !important; } body { background: #fff; color: #000; } .card, .map-wrap { border-color: #bbb; } }
 </style>
 </head>
@@ -113,7 +112,7 @@
 const { useState, useEffect, useMemo, useRef } = React;
 
 /* ============================================================
-   АВТОИСПРАВЛЕНИЕ КРАКОЗЯБР (UTF-8, ошибочно прочитанный как CP1251)
+   ИСПРАВЛЕНИЕ КОДИРОВКИ (CP1251 -> UTF-8)
    ============================================================ */
 let CP1251_REVERSE = null;
 function buildCp1251Reverse() {
@@ -127,15 +126,13 @@ function buildCp1251Reverse() {
 }
 function fixMojibake(str) {
   if (!str || typeof str !== "string") return str;
-  // характерный признак: кириллица Р/С + символ вне обычного русского диапазона
   if (!/[РС][^\u0400-\u042F\u0430-\u044F\u0401\u0451\s\d.,:;!?()«»\-—–]/.test(str)) return str;
   if (!CP1251_REVERSE) CP1251_REVERSE = buildCp1251Reverse();
   const bytes = [];
   for (let i = 0; i < str.length; i++) {
     const code = str.charCodeAt(i);
-    if (code <= 0x7F) {
-      bytes.push(code);
-    } else {
+    if (code <= 0x7F) bytes.push(code);
+    else {
       const b = CP1251_REVERSE[str[i]];
       if (b === undefined) return str;
       bytes.push(b);
@@ -143,9 +140,7 @@ function fixMojibake(str) {
   }
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(new Uint8Array(bytes));
-  } catch (e) {
-    return str;
-  }
+  } catch (e) { return str; }
 }
 function fixMojibakeDeep(obj) {
   if (typeof obj === "string") return fixMojibake(obj);
@@ -159,7 +154,7 @@ function fixMojibakeDeep(obj) {
 }
 
 /* ============================================================
-   ДЕМО-БАЗА (сокращённая, как раньше)
+   ДЕМО-БАЗА (8 записей)
    ============================================================ */
 const INITIAL_INCIDENTS = [
   {
@@ -311,7 +306,7 @@ function sevColor(sev) {
 }
 
 /* ============================================================
-   КАРТА LEAFLET (реальная, тёмные тайлы)
+   КАРТА LEAFLET (Яндекс-тайлы, без флага Leaflet)
    ============================================================ */
 function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
   const containerRef = useRef(null);
@@ -330,14 +325,13 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       zoomControl: true,
       attributionControl: true
     });
-   map.attributionControl.setPrefix(false);
-   window.L.tileLayer(
-  "https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&lang=ru_RU",
-  {
-    attribution: "© Яндекс",
-    maxZoom: 19
-  }
-).addTo(map);
+    map.attributionControl.setPrefix(false);
+
+    window.L.tileLayer(
+      "https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&lang=ru_RU",
+      { attribution: "© Яндекс", maxZoom: 19 }
+    ).addTo(map);
+
     layerRef.current = window.L.layerGroup().addTo(map);
     mapRef.current = map;
     setTimeout(() => map.invalidateSize(), 150);
@@ -356,7 +350,6 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
 
     const valid = incidents.filter(i => Number.isFinite(i.lat) && Number.isFinite(i.lon));
 
-    // Маршруты
     if (showRoutes) {
       valid.forEach(inc => {
         const active = inc.id === selectedId;
@@ -393,7 +386,6 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       });
     }
 
-    // Маркеры
     valid.forEach(inc => {
       const active = inc.id === selectedId;
       const color = sevColor(inc.severity);
@@ -413,7 +405,6 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       layer.addLayer(marker);
     });
 
-    // Подгонка масштаба при смене выборки
     const key = incidents.map(i => i.id).join("|").slice(0, 240) + ":" + incidents.length;
     fitAllRef.current = () => {
       if (!valid.length) return;
@@ -432,7 +423,7 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
   }, [incidents, selectedId, showRoutes]);
 
   if (!window.L) {
-    return <div className="card">Карта недоступна: библиотека Leaflet не загрузилась (нужен интернет для тайлов).</div>;
+    return <div className="card">Карта недоступна: библиотека Leaflet не загрузилась.</div>;
   }
 
   return (
@@ -531,27 +522,38 @@ function FactorWeb({ incidents, activeFactor, onSelectFactor }) {
   );
 }
 
-function BarList({ data, color = "#58a6ff" }) {
+function BarList({ data, color = "#58a6ff", showShare = false }) {
   const max = Math.max(1, ...data.map(d => d.value));
   return (
     <div>
-      {data.map((d, i) => (
-        <div className="bar-row" key={i}>
-          <div className="bar-label" title={d.label}>{d.label}</div>
-          <div className="bar-track"><div className="bar-fill" style={{ width: (d.value / max * 100) + "%", background: color }}></div></div>
-          <div className="bar-val">{d.value}</div>
-        </div>
-      ))}
+      {data.map((d, i) => {
+        const label = d.label || d.name || "—";
+        const extra = showShare && d.share !== undefined ? ` (${d.share}%)` : "";
+        const cases = d.count !== undefined ? ` · ${d.count} к.` : "";
+        return (
+          <div className="bar-row" key={i}>
+            <div className="bar-label" title={label}>{label}</div>
+            <div className="bar-track">
+              <div className="bar-fill" style={{ width: (d.value / max * 100) + "%", background: color }}></div>
+            </div>
+            <div className="bar-val" title={`Взвешенный вклад: ${d.value}${extra}${cases}`}>
+              {d.value}{extra}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 /* ============================================================
-   ПРОГНОЗ (как раньше)
+   ПРОГНОЗНАЯ МОДЕЛЬ (калиброванная, с объяснением драйверов)
    ============================================================ */
 function predictRisk(incidents, params) {
   const { category, phase, weatherFlags, terrain, crewExp, operatorType, season } = params;
-  if (!incidents.length) return { score: 0, probability: 0, drivers: [], analogs: [], trend: [] };
+  if (!incidents.length) {
+    return { score: 0, probability: 0, drivers: [], analogs: [], trend: [], sampleCount: 0, confidence: "нет данных" };
+  }
 
   const matches = incidents.filter(inc => {
     if (category !== "Все" && inc.category !== category) return false;
@@ -563,9 +565,9 @@ function predictRisk(incidents, params) {
 
   function featureScore(inc) {
     let w = 1;
-    if (inc.category === category) w *= 2.2;
-    if (inc.phase === phase) w *= 2.0;
-    if (inc.operatorType === operatorType) w *= 1.6;
+    if (category !== "Все" && inc.category === category) w *= 2.2;
+    if (phase !== "Все" && inc.phase === phase) w *= 2.0;
+    if (operatorType !== "Все" && inc.operatorType === operatorType) w *= 1.6;
     (inc.weather || []).forEach(wf => { if (weatherFlags.includes(wf)) w *= 1.7; });
     if (terrain === "Горная местность" && (inc.weather || []).includes("Горная местность")) w *= 2.0;
     if (terrain === "Вода" && (inc.weather || []).includes("Вода")) w *= 2.0;
@@ -580,102 +582,101 @@ function predictRisk(incidents, params) {
     totalW += w;
     if (inc.severity === "fatal" || inc.severity === "serious") numFatal += w;
   });
-  const prob = totalW > 0 ? numFatal / totalW : 0;
 
-  const driverCounts = {};
+  // Сглаживание Лапласа: на маленькой выборке не даём сразу 100%
+  const probRaw = totalW > 0 ? numFatal / totalW : 0;
+  const probSmooth = (numFatal + 0.5) / (totalW + 1.0);
+
+  // Драйверы: взвешенная сумма + доля вклада + число кейсов
+  const driverStats = {};
+  let totalFactorWeight = 0;
   base.forEach(inc => {
     const w = featureScore(inc);
-    getAllFactors(inc).forEach(f => { driverCounts[f.name] = (driverCounts[f.name] || 0) + w; });
+    const names = [...new Set(getAllFactors(inc).map(f => f.name))];
+    names.forEach(name => {
+      if (!driverStats[name]) driverStats[name] = { weight: 0, count: 0 };
+      driverStats[name].weight += w;
+      driverStats[name].count += 1;
+      totalFactorWeight += w;
+    });
   });
-  const drivers = Object.entries(driverCounts)
-    .map(([name, value]) => ({ name, value: Math.round(value * 10) / 10 }))
-    .sort((a, b) => b.value - a.value).slice(0, 7);
+
+  const drivers = Object.entries(driverStats)
+    .map(([name, s]) => ({
+      name,
+      label: name,
+      value: Math.round(s.weight * 10) / 10,
+      share: totalFactorWeight > 0 ? Math.round((s.weight / totalFactorWeight) * 100) : 0,
+      count: s.count
+    }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 7);
 
   const analogs = [...base]
     .map(inc => ({ inc, sim: featureScore(inc) }))
-    .sort((a, b) => b.sim - a.sim).slice(0, 5).map(x => x.inc);
+    .sort((a, b) => b.sim - a.sim)
+    .slice(0, 5)
+    .map(x => x.inc);
 
+  // Тренд по годам (сглаженный)
   const byYear = {};
   incidents.forEach(inc => {
     const y = inc.date.slice(0, 4);
-    byYear[y] = (byYear[y] || 0) + (inc.severity === "fatal" ? 3 : inc.severity === "serious" ? 2 : 1);
+    const val = inc.severity === "fatal" ? 3 : inc.severity === "serious" ? 2 : 1;
+    byYear[y] = (byYear[y] || 0) + val;
   });
   const years = Object.keys(byYear).sort();
   const series = years.map(y => ({ year: y, value: byYear[y] }));
-  const trend = [...series];
-  if (series.length >= 2) {
-    const n = series.length;
-    const xs = series.map((_, i) => i);
-    const ys = series.map(s => s.value);
+  const smoothed = series.map((s, i) => {
+    const slice = series.slice(Math.max(0, i - 2), i + 1);
+    const avg = slice.reduce((a, b) => a + b.value, 0) / slice.length;
+    return { year: s.year, value: Math.round(avg * 10) / 10 };
+  });
+
+  const trend = [...smoothed];
+  if (smoothed.length >= 2) {
+    const tail = smoothed.slice(-4);
+    const n = tail.length;
+    const xs = tail.map((_, i) => i);
+    const ys = tail.map(s => s.value);
     const mx = xs.reduce((a, b) => a + b, 0) / n;
     const my = ys.reduce((a, b) => a + b, 0) / n;
     let num = 0, den = 0;
     xs.forEach((x, i) => { num += (x - mx) * (ys[i] - my); den += (x - mx) * (x - mx); });
-    const slope = den ? num / den : 0;
+    let slope = den ? num / den : 0;
+    // ограничиваем наклон, чтобы один выброс не ломал прогноз
+    const maxSlope = Math.max(2, my * 0.25);
+    slope = Math.max(-maxSlope, Math.min(maxSlope, slope));
     const lastYear = parseInt(years[years.length - 1], 10);
     for (let k = 1; k <= 3; k++) {
       trend.push({
         year: String(lastYear + k) + "*",
-        value: Math.max(0, Math.round((my + slope * (n - 1 + k - mx)) * 10) / 10),
+        value: Math.max(0, Math.round((my + slope * k) * 10) / 10),
         forecast: true
       });
     }
   }
-  const score = Math.min(100, Math.round(prob * 78 + (drivers.slice(0, 3).reduce((a, b) => a + b.value, 0) / Math.max(1, base.length)) * 22));
-  return { score, probability: Math.round(prob * 100), drivers, analogs, trend, sampleCount: base.length };
+
+  // Индекс риска: сглаженная вероятность + вклад топ-драйверов, с учётом уверенности выборки
+  const confidenceFactor = Math.min(1, base.length / 12);
+  const topShare = drivers.slice(0, 3).reduce((a, b) => a + b.share, 0);
+  const rawScore = probSmooth * 70 * confidenceFactor + Math.min(30, topShare * 0.3);
+  const score = Math.max(0, Math.min(100, Math.round(rawScore)));
+
+  return {
+    score,
+    probability: Math.round(probSmooth * 100),
+    drivers,
+    analogs,
+    trend,
+    sampleCount: base.length,
+    confidence: base.length >= 12 ? "высокая" : base.length >= 5 ? "средняя" : "низкая (мало аналогов)"
+  };
 }
 
 /* ============================================================
    ПАРСИНГ ИМПОРТА
    ============================================================ */
-function parseImportedText(text) {
-  const trimmed = text.trim();
-  if (!trimmed) return [];
-  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
-    const parsed = JSON.parse(trimmed);
-    const arr = Array.isArray(parsed) ? parsed : [parsed];
-    return arr.map((r, i) => normalizeImportedRecord(r, i));
-  }
-  const lines = trimmed.split(/\r?\n/).filter(l => l.trim());
-  const sep = lines[0].includes(";") ? ";" : ",";
-  const headers = lines[0].split(sep).map(h => h.trim());
-  return lines.slice(1).map((line, idx) => {
-    const cols = line.split(sep);
-    const obj = {};
-    headers.forEach((h, i) => { obj[h] = (cols[i] || "").trim(); });
-    return normalizeImportedRecord({
-      id: "IMP-" + Date.now() + "-" + idx,
-      date: obj.date || obj.Дата || "2024-01-01",
-      title: obj.title || obj.Название || "Импортированное происшествие",
-      aircraftType: obj.aircraftType || obj.Тип_ВС || "Не указан",
-      category: obj.category || "Региональный",
-      reg: obj.reg || "",
-      operator: obj.operator || "Не указан",
-      operatorType: obj.operatorType || "Региональный перевозчик",
-      locationName: obj.locationName || "Не указано",
-      lat: parseFloat(obj.lat) || 55.75,
-      lon: parseFloat(obj.lon) || 37.62,
-      depName: obj.depName || "",
-      depLat: parseFloat(obj.depLat) || 55.75,
-      depLon: parseFloat(obj.depLon) || 37.62,
-      dstName: obj.dstName || "",
-      dstLat: parseFloat(obj.dstLat) || 55.75,
-      dstLon: parseFloat(obj.dstLon) || 37.62,
-      phase: obj.phase || "Не указан",
-      fatalities: parseInt(obj.fatalities, 10) || 0,
-      totalPeople: parseInt(obj.totalPeople, 10) || 0,
-      severity: obj.severity || "incident",
-      weather: (obj.weather || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
-      human: (obj.human || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
-      tech: (obj.tech || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
-      org: (obj.org || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
-      causesSummary: obj.causesSummary || "",
-      consequences: obj.consequences || "",
-      makUrl: obj.makUrl || "https://mak-iac.org/rassledovaniya/"
-    }, idx);
-  });
-}
-
 function normalizeImportedRecord(r, idx) {
   const fixed = fixMojibakeDeep(r);
   return {
@@ -710,12 +711,109 @@ function normalizeImportedRecord(r, idx) {
   };
 }
 
+function parseImportedText(text) {
+  const trimmed = String(text || "").replace(/^\uFEFF/, "").trim();
+  if (!trimmed) return [];
+  if (trimmed.startsWith("[") || trimmed.startsWith("{")) {
+    const parsed = JSON.parse(trimmed);
+    const arr = Array.isArray(parsed) ? parsed : [parsed];
+    return arr.map((r, i) => normalizeImportedRecord(r, i));
+  }
+  const lines = trimmed.split(/\r?\n/).filter(l => l.trim());
+  const sep = lines[0].includes(";") ? ";" : ",";
+  const headers = lines[0].split(sep).map(h => h.trim());
+  return lines.slice(1).map((line, idx) => {
+    const cols = line.split(sep);
+    const obj = {};
+    headers.forEach((h, i) => { obj[h] = (cols[i] || "").trim(); });
+    return normalizeImportedRecord({
+      id: "IMP-" + Date.now() + "-" + idx,
+      date: obj.date || obj.Дата || "2024-01-01",
+      title: obj.title || obj.Название || "Импортированное происшествие",
+      aircraftType: obj.aircraftType || obj.Тип_ВС || "Не указан",
+      category: obj.category || "Региональный",
+      reg: obj.reg || "",
+      operator: obj.operator || "Не указан",
+      operatorType: obj.operatorType || "Региональный перевозчик",
+      locationName: obj.locationName || "Не указано",
+      lat: parseFloat(obj.lat) || 61.0,
+      lon: parseFloat(obj.lon) || 99.0,
+      depName: obj.depName || "",
+      depLat: parseFloat(obj.depLat) || 61.0,
+      depLon: parseFloat(obj.depLon) || 99.0,
+      dstName: obj.dstName || "",
+      dstLat: parseFloat(obj.dstLat) || 61.0,
+      dstLon: parseFloat(obj.dstLon) || 99.0,
+      phase: obj.phase || "Не указан",
+      fatalities: parseInt(obj.fatalities, 10) || 0,
+      totalPeople: parseInt(obj.totalPeople, 10) || 0,
+      severity: obj.severity || "incident",
+      weather: (obj.weather || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
+      human: (obj.human || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
+      tech: (obj.tech || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
+      org: (obj.org || "").split(/[|,]/).map(s => s.trim()).filter(Boolean),
+      causesSummary: obj.causesSummary || "",
+      consequences: obj.consequences || "",
+      makUrl: obj.makUrl || "https://mak-iac.org/rassledovaniya/"
+    }, idx);
+  });
+}
+
 function mergeIncidents(existing, incoming) {
   const map = new Map();
   const keyOf = i => [i.date || "", i.aircraftType || "", i.locationName || ""].join("|").toLowerCase();
   existing.forEach(i => map.set(keyOf(i), i));
-  incoming.forEach(i => map.set(keyOf(i), i)); // новые/обогащённые заменяют старые
+  incoming.forEach(i => map.set(keyOf(i), i));
   return Array.from(map.values());
+}
+
+function downloadText(filename, text, mime = "text/plain;charset=utf-8") {
+  const blob = new Blob([text], { type: mime });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function buildForecastMarkdown(params, prediction) {
+  const lines = [];
+  lines.push("# Прогноз авиационного риска");
+  lines.push("");
+  lines.push("## Сценарий");
+  lines.push(`- Категория ВС: ${params.category}`);
+  lines.push(`- Этап полёта: ${params.phase}`);
+  lines.push(`- Тип эксплуатанта: ${params.operatorType}`);
+  lines.push(`- Опыт экипажа: ${params.crewExp}`);
+  lines.push(`- Рельеф / среда: ${params.terrain}`);
+  lines.push(`- Сезон: ${params.season}`);
+  lines.push(`- Условия: ${params.weatherFlags.join(", ") || "—"}`);
+  lines.push("");
+  lines.push("## Оценка");
+  lines.push(`- Индекс риска (0–100): **${prediction.score}**`);
+  lines.push(`- Вероятность тяжёлого исхода: **${prediction.probability}%**`);
+  lines.push(`- Опорная выборка: ${prediction.sampleCount} кейсов (уверенность: ${prediction.confidence})`);
+  lines.push("");
+  lines.push("## Главные драйверы риска (взвешенный вклад)");
+  prediction.drivers.forEach((d, i) => {
+    lines.push(`${i + 1}. ${d.name} — вклад ${d.value} (${d.share}%), кейсов: ${d.count}`);
+  });
+  lines.push("");
+  lines.push("## Исторические аналоги");
+  prediction.analogs.forEach(inc => {
+    lines.push(`- ${inc.date} · ${inc.aircraftType} · ${inc.locationName} · тяжесть: ${SEV_LABELS[inc.severity] || inc.severity} · погибших: ${inc.fatalities}`);
+  });
+  lines.push("");
+  lines.push("## Тренд");
+  prediction.trend.forEach(t => {
+    lines.push(`- ${t.year}: ${t.value}${t.forecast ? " (прогноз)" : ""}`);
+  });
+  lines.push("");
+  lines.push("> Прогноз носит вероятностный характер и не заменяет официальное расследование.");
+  return lines.join("\n");
 }
 
 /* ============================================================
@@ -755,7 +853,6 @@ function App() {
         if (Array.isArray(extraRaw) && extraRaw.length) {
           const fixedExtra = extraRaw.map((r, i) => normalizeImportedRecord(r, i));
           setIncidents([...INITIAL_INCIDENTS, ...fixedExtra]);
-          // сохраняем уже исправленные строки
           localStorage.setItem("aviation_custom_incidents_v1", JSON.stringify(fixedExtra));
         }
       }
@@ -825,22 +922,17 @@ function App() {
     const merged = mergeIncidents(incidents, records);
     setIncidents(merged);
     const custom = merged.filter(i => !INITIAL_INCIDENTS.some(d => d.id === i.id));
-    try {
-      localStorage.setItem("aviation_custom_incidents_v1", JSON.stringify(custom));
-    } catch (e) {}
+    try { localStorage.setItem("aviation_custom_incidents_v1", JSON.stringify(custom)); } catch (e) {}
     return merged.length;
   }
 
   function handleImport() {
     try {
       const records = parseImportedText(importText);
-      if (!records.length) {
-        setImportMsg("Не удалось распознать записи.");
-        return;
-      }
+      if (!records.length) { setImportMsg("Не удалось распознать записи."); return; }
       applyImportedRecords(records);
       setImportText("");
-      setImportMsg("Импортировано / обновлено записей: " + records.length + " (язык исправлен)");
+      setImportMsg("Импортировано / обновлено записей: " + records.length);
     } catch (e) {
       setImportMsg("Ошибка разбора: " + e.message);
     }
@@ -852,12 +944,8 @@ function App() {
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const text = String(reader.result || "");
-        const records = parseImportedText(text);
-        if (!records.length) {
-          setImportMsg("Файл пуст или не распознан.");
-          return;
-        }
+        const records = parseImportedText(String(reader.result || ""));
+        if (!records.length) { setImportMsg("Файл пуст или не распознан."); return; }
         applyImportedRecords(records);
         setImportMsg("Загружено из файла: " + records.length + " записей");
       } catch (err) {
@@ -876,13 +964,12 @@ function App() {
   }
 
   function exportJson() {
-    const blob = new Blob([JSON.stringify(incidents, null, 2)], { type: "application/json;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "mak_incidents.json";
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadText("mak_incidents.json", JSON.stringify(incidents, null, 2), "application/json;charset=utf-8");
+  }
+
+  function exportForecastMd() {
+    const md = buildForecastMarkdown(forecastParams, prediction);
+    downloadText("aviation_forecast.md", md, "text/markdown;charset=utf-8");
   }
 
   function toggleWeatherFlag(flag) {
@@ -1075,120 +1162,131 @@ function App() {
       )}
 
       {tab === "forecast" && (
-        <div className="two-col">
-          <div className="card">
-            <h3>📈 Оценка риска и сценарий</h3>
-            <div className="form-grid">
-              <label className="field">Категория ВС
-                <select value={forecastParams.category} onChange={e => setForecastParams(p => ({ ...p, category: e.target.value }))}>
-                  {CATEGORIES.filter(c => c !== "Все").map(c => <option key={c} value={c}>{c}</option>)}
-                </select>
-              </label>
-              <label className="field">Этап полёта
-                <select value={forecastParams.phase} onChange={e => setForecastParams(p => ({ ...p, phase: e.target.value }))}>
-                  {PHASES.filter(p => p !== "Все").map(p => <option key={p} value={p}>{p}</option>)}
-                </select>
-              </label>
-              <label className="field">Тип эксплуатанта
-                <select value={forecastParams.operatorType} onChange={e => setForecastParams(p => ({ ...p, operatorType: e.target.value }))}>
-                  {["Регулярный перевозчик", "Региональный перевозчик", "Авиация спецприменения", "Государственная / спец", "Малая авиация", "Испытания", "Все"]
-                    .map(o => <option key={o} value={o}>{o}</option>)}
-                </select>
-              </label>
-              <label className="field">Опыт экипажа
-                <select value={forecastParams.crewExp} onChange={e => setForecastParams(p => ({ ...p, crewExp: e.target.value }))}>
-                  <option value="Низкий (<500 ч)">Низкий (&lt;500 ч)</option>
-                  <option value="Средний (500–2000 ч)">Средний (500–2000 ч)</option>
-                  <option value="Высокий (>2000 ч)">Высокий (&gt;2000 ч)</option>
-                </select>
-              </label>
-              <label className="field">Рельеф / среда
-                <select value={forecastParams.terrain} onChange={e => setForecastParams(p => ({ ...p, terrain: e.target.value }))}>
-                  <option value="Равнина">Равнина</option>
-                  <option value="Горная местность">Горная местность</option>
-                  <option value="Вода">Вода / побережье</option>
-                </select>
-              </label>
-              <label className="field">Сезон
-                <select value={forecastParams.season} onChange={e => setForecastParams(p => ({ ...p, season: e.target.value }))}>
-                  <option value="Зима">Зима</option>
-                  <option value="Весна">Весна</option>
-                  <option value="Лето">Лето</option>
-                  <option value="Осень">Осень</option>
-                </select>
-              </label>
-            </div>
-            <div style={{ marginTop: 10, fontSize: 12, color: "#8b949e" }}>Погодные / средовые условия:</div>
-            <div>
-              {["Туман", "Низкая облачность", "Обледенение", "Снег", "Метель", "Гроза", "Ливень", "Ветер", "Ночь", "Горная местность", "Вода"].map(w => (
-                <span key={w} className={"tag" + (forecastParams.weatherFlags.includes(w) ? " active" : "")}
-                      onClick={() => toggleWeatherFlag(w)}>{w}</span>
-              ))}
-            </div>
-            <div style={{ marginTop: 14 }}>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}>
-                <span>Индекс риска</span>
-                <span style={{ color: riskColor }}>{prediction.score} / 100</span>
-              </div>
-              <div className="risk-meter">
-                <div className="risk-fill" style={{ width: prediction.score + "%", background: riskColor }}></div>
-              </div>
-              <div className="muted">
-                Вероятность тяжёлого исхода по историческим аналогам: <b>{prediction.probability}%</b> · выборка: {prediction.sampleCount} кейсов.
-              </div>
-            </div>
-          </div>
-
-          <div>
+        <>
+          <div className="two-col">
             <div className="card">
-              <h3>Главные драйверы риска</h3>
-              <BarList data={prediction.drivers} color="#f85149" />
-            </div>
-            <div className="card">
-              <h3>Тренд и прогноз тяжести по годам (* — прогноз)</h3>
-              <svg viewBox="0 0 420 160" style={{ width: "100%", height: "auto", background: "#0d1117", borderRadius: 8, border: "1px solid #30363d" }}>
-                {(() => {
-                  const tr = prediction.trend || [];
-                  if (!tr.length) return null;
-                  const maxV = Math.max(4, ...tr.map(t => t.value));
-                  const pts = tr.map((t, i) => {
-                    const x = 30 + (i / Math.max(1, tr.length - 1)) * 360;
-                    const y = 135 - (t.value / maxV) * 105;
-                    return { x, y, ...t };
-                  });
-                  return (
-                    <>
-                      {[0, 0.5, 1].map((f, i) => (
-                        <line key={i} x1="25" y1={135 - f * 105} x2="400" y2={135 - f * 105} stroke="#21262d" />
-                      ))}
-                      <polyline fill="none" stroke="#58a6ff" strokeWidth="2.2" points={pts.map(p => `${p.x},${p.y}`).join(" ")} />
-                      {pts.map((p, i) => (
-                        <g key={i}>
-                          <circle cx={p.x} cy={p.y} r="4" fill={p.forecast ? "#d29922" : "#58a6ff"} />
-                          <text x={p.x} y={p.y - 8} textAnchor="middle" fill="#c9d1d9" fontSize="9">{p.value}</text>
-                          <text x={p.x} y="150" textAnchor="middle" fill="#8b949e" fontSize="9">{p.year}</text>
-                        </g>
-                      ))}
-                    </>
-                  );
-                })()}
-              </svg>
-            </div>
-            <div className="card">
-              <h3>Исторические аналоги сценария</h3>
-              {prediction.analogs.map(inc => (
-                <div key={inc.id} className="inc-item" style={{ marginBottom: 6 }}
-                     onClick={() => { setSelectedId(inc.id); setTab("map"); }}>
-                  <div className="inc-top">
-                    <span>{inc.aircraftType}</span>
-                    <span className={"sev sev-" + inc.severity}>{inc.fatalities > 0 ? inc.fatalities + " погиб." : "без погибших"}</span>
-                  </div>
-                  <div className="inc-meta">{inc.date} · {inc.locationName} · {inc.phase}</div>
+              <h3>📈 Оценка риска и сценарий</h3>
+              <div className="form-grid">
+                <label className="field">Категория ВС
+                  <select value={forecastParams.category} onChange={e => setForecastParams(p => ({ ...p, category: e.target.value }))}>
+                    {CATEGORIES.filter(c => c !== "Все").map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                </label>
+                <label className="field">Этап полёта
+                  <select value={forecastParams.phase} onChange={e => setForecastParams(p => ({ ...p, phase: e.target.value }))}>
+                    {PHASES.filter(p => p !== "Все").map(p => <option key={p} value={p}>{p}</option>)}
+                  </select>
+                </label>
+                <label className="field">Тип эксплуатанта
+                  <select value={forecastParams.operatorType} onChange={e => setForecastParams(p => ({ ...p, operatorType: e.target.value }))}>
+                    {["Регулярный перевозчик", "Региональный перевозчик", "Авиация спецприменения", "Государственная / спец", "Малая авиация", "Испытания", "Все"]
+                      .map(o => <option key={o} value={o}>{o}</option>)}
+                  </select>
+                </label>
+                <label className="field">Опыт экипажа
+                  <select value={forecastParams.crewExp} onChange={e => setForecastParams(p => ({ ...p, crewExp: e.target.value }))}>
+                    <option value="Низкий (<500 ч)">Низкий (&lt;500 ч)</option>
+                    <option value="Средний (500–2000 ч)">Средний (500–2000 ч)</option>
+                    <option value="Высокий (>2000 ч)">Высокий (&gt;2000 ч)</option>
+                  </select>
+                </label>
+                <label className="field">Рельеф / среда
+                  <select value={forecastParams.terrain} onChange={e => setForecastParams(p => ({ ...p, terrain: e.target.value }))}>
+                    <option value="Равнина">Равнина</option>
+                    <option value="Горная местность">Горная местность</option>
+                    <option value="Вода">Вода / побережье</option>
+                  </select>
+                </label>
+                <label className="field">Сезон
+                  <select value={forecastParams.season} onChange={e => setForecastParams(p => ({ ...p, season: e.target.value }))}>
+                    <option value="Зима">Зима</option>
+                    <option value="Весна">Весна</option>
+                    <option value="Лето">Лето</option>
+                    <option value="Осень">Осень</option>
+                  </select>
+                </label>
+              </div>
+              <div style={{ marginTop: 10, fontSize: 12, color: "#8b949e" }}>Погодные / средовые условия:</div>
+              <div>
+                {["Туман", "Низкая облачность", "Обледенение", "Снег", "Метель", "Гроза", "Ливень", "Ветер", "Ночь", "Горная местность", "Вода"].map(w => (
+                  <span key={w} className={"tag" + (forecastParams.weatherFlags.includes(w) ? " active" : "")}
+                        onClick={() => toggleWeatherFlag(w)}>{w}</span>
+                ))}
+              </div>
+              <div style={{ marginTop: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}>
+                  <span>Индекс риска (относительный)</span>
+                  <span style={{ color: riskColor }}>{prediction.score} / 100</span>
                 </div>
-              ))}
+                <div className="risk-meter">
+                  <div className="risk-fill" style={{ width: prediction.score + "%", background: riskColor }}></div>
+                </div>
+                <div className="muted">
+                  Вероятность тяжёлого исхода по историческим аналогам: <b>{prediction.probability}%</b> · выборка: {prediction.sampleCount} кейсов (уверенность: {prediction.confidence}).
+                </div>
+                <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                  <button className="act-btn primary" onClick={exportForecastMd}>⬇ Отчёт прогноза (.md)</button>
+                  <button className="act-btn" onClick={() => window.print()}>🖨 Печать / PDF</button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div className="card">
+                <h3>Главные драйверы риска</h3>
+                <div className="hint-box">
+                  Число — это <b>взвешенный вклад фактора</b> в исторических аналогах (совпадение с выбранным сценарием повышает вес кейса).
+                  В скобках — <b>доля фактора</b> в сумме всех учтённых факторов, после точки — <b>число кейсов</b>.
+                  Это не вероятность и не проценты аварийности, а показатель того, какие причины чаще всего сочетаются с данным сценарием.
+                </div>
+                <BarList data={prediction.drivers} color="#f85149" showShare={true} />
+              </div>
+              <div className="card">
+                <h3>Тренд и прогноз тяжести по годам (* — прогноз)</h3>
+                <svg viewBox="0 0 420 160" style={{ width: "100%", height: "auto", background: "#0d1117", borderRadius: 8, border: "1px solid #30363d" }}>
+                  {(() => {
+                    const tr = prediction.trend || [];
+                    if (!tr.length) return null;
+                    const maxV = Math.max(4, ...tr.map(t => t.value));
+                    const pts = tr.map((t, i) => {
+                      const x = 30 + (i / Math.max(1, tr.length - 1)) * 360;
+                      const y = 135 - (t.value / maxV) * 105;
+                      return { x, y, ...t };
+                    });
+                    return (
+                      <>
+                        {[0, 0.5, 1].map((f, i) => (
+                          <line key={i} x1="25" y1={135 - f * 105} x2="400" y2={135 - f * 105} stroke="#21262d" />
+                        ))}
+                        <polyline fill="none" stroke="#58a6ff" strokeWidth="2.2" points={pts.map(p => `${p.x},${p.y}`).join(" ")} />
+                        {pts.map((p, i) => (
+                          <g key={i}>
+                            <circle cx={p.x} cy={p.y} r="4" fill={p.forecast ? "#d29922" : "#58a6ff"} />
+                            <text x={p.x} y={p.y - 8} textAnchor="middle" fill="#c9d1d9" fontSize="9">{p.value}</text>
+                            <text x={p.x} y="150" textAnchor="middle" fill="#8b949e" fontSize="9">{p.year}</text>
+                          </g>
+                        ))}
+                      </>
+                    );
+                  })()}
+                </svg>
+              </div>
+              <div className="card">
+                <h3>Исторические аналоги сценария</h3>
+                {prediction.analogs.map(inc => (
+                  <div key={inc.id} className="inc-item" style={{ marginBottom: 6 }}
+                       onClick={() => { setSelectedId(inc.id); setTab("map"); }}>
+                    <div className="inc-top">
+                      <span>{inc.aircraftType}</span>
+                      <span className={"sev sev-" + inc.severity}>{inc.fatalities > 0 ? inc.fatalities + " погиб." : "без погибших"}</span>
+                    </div>
+                    <div className="inc-meta">{inc.date} · {inc.locationName} · {inc.phase}</div>
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        </>
       )}
 
       {tab === "data" && (
@@ -1197,7 +1295,6 @@ function App() {
             <h3>📥 Импорт отчётов МАК (JSON / CSV)</h3>
             <div className="muted" style={{ marginBottom: 8 }}>
               Загрузите обновлённый файл <b>mak_incidents.json</b> (с координатами и факторами) через выбор файла или вставьте его содержимое в поле ниже.
-              При импорте автоматически исправляются возможные ошибки кодировки (краказябры).
             </div>
             <div className="file-row">
               <input type="file" accept=".json,.csv,.txt" onChange={handleFileUpload} />
