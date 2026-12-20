@@ -16,6 +16,11 @@
 <script>if (!window.Babel) document.write('<script src="https://unpkg.com/@babel/standalone@7.24.7/babel.min.js"><\/script>');</script>
 
 <style>
+ .leaflet-control-attribution .leaflet-attribution-flag,
+.leaflet-control-attribution svg,
+.leaflet-control-attribution a[href*="leafletjs.com"] {
+  display: none !important;
+}
   * { box-sizing: border-box; }
   body { margin: 0; background: #0d1117; color: #e6edf3;
          font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
@@ -325,6 +330,7 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       zoomControl: true,
       attributionControl: true
     });
+   map.attributionControl.setPrefix(false);
    window.L.tileLayer(
   "https://core-renderer-tiles.maps.yandex.net/tiles?l=map&x={x}&y={y}&z={z}&lang=ru_RU",
   {
