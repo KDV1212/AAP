@@ -50,6 +50,8 @@
   .sev-serious { background: #4a2c07; color: #e3b341; border: 1px solid #d29922; }
   .sev-minor { background: #13361d; color: #56d364; border: 1px solid #2ea043; }
   .sev-incident { background: #1f2937; color: #9ecbff; border: 1px solid #388bfd; }
+  .region-badge { display: inline-block; font-size: 10px; padding: 1px 6px; border-radius: 4px;
+                  background: #21262d; border: 1px solid #30363d; color: #9ecbff; margin-left: 4px; }
   .map-wrap { position: relative; background: #0d1117; border: 1px solid #30363d; border-radius: 10px; overflow: hidden; }
   .leaflet-map { width: 100%; height: 520px; background: #0d1117; }
   .leaflet-container { background: #0d1117; font-family: inherit; }
@@ -102,6 +104,17 @@
   .warn { background: #2d2a1f; border: 1px solid #d29922; color: #f0d58a; padding: 8px 10px; border-radius: 8px; font-size: 12px; margin-bottom: 10px; }
   .file-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
   .hint-box { background: #0d1117; border: 1px dashed #30363d; border-radius: 8px; padding: 8px 10px; font-size: 11px; color: #8b949e; line-height: 1.45; margin-bottom: 10px; }
+  .region-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  .region-table th, .region-table td { padding: 7px 8px; border-bottom: 1px solid #21262d; text-align: left; }
+  .region-table th { color: #8b949e; font-weight: 600; cursor: pointer; user-select: none; }
+  .region-table tr:hover td { background: #161b22; }
+  .region-bar { height: 6px; background: #58a6ff; border-radius: 3px; display: inline-block; vertical-align: middle; margin-right: 6px; }
+  .district-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .district-card { background: #0d1117; border: 1px solid #30363d; border-radius: 8px; padding: 10px; cursor: pointer; }
+  .district-card:hover { border-color: #58a6ff; }
+  .district-card.active { border-color: #1f6feb; background: #132033; }
+  .district-name { font-weight: 700; font-size: 13px; }
+  .district-meta { font-size: 11px; color: #8b949e; margin-top: 4px; }
   @media print { .no-print { display: none !important; } body { background: #fff; color: #000; } .card, .map-wrap { border-color: #bbb; } }
 </style>
 </head>
@@ -297,6 +310,187 @@ const SEV_LABELS = {
   minor: "Незначительное",
   incident: "Авиационное событие"
 };
+const DISTRICTS_ORDER = ["Все", "ЦФО", "СЗФО", "ЮФО", "СКФО", "ПФО", "УФО", "СФО", "ДФО", "Зарубежье", "Не определено"];
+
+/* ============================================================
+   КЛАССИФИКАТОР РЕГИОНОВ РФ И ЗАРУБЕЖЬЯ
+   ============================================================ */
+const FOREIGN_DEFS = [
+  { region: "Кыргызстан", patterns: [r"кыргыз|киргиз|бишкек|манас|ош\b|жалал-абад|иныльчек|ак-чий|алчалуу"] },
+  { region: "Казахстан", patterns: [r"казахстан|алматы|астан|актау|атырау|шымкент|караганда"] },
+  { region: "Узбекистан", patterns: [r"узбекистан|ташкент|самарканд|ферган|мурунтау|карасу"] },
+  { region: "Таджикистан", patterns: [r"таджикистан|душанбе|худжанд|куляб"] },
+  { region: "Азербайджан", patterns: [r"азербайджан|баку|гяндж|габал"] },
+  { region: "Армения", patterns: [r"армени|ереван|гюмри"] },
+  { region: "Беларусь", patterns: [r"беларус|белорус|минск|гомел|брест|витебск|могил"] },
+  { region: "Украина", patterns: [r"украин|киев|донецк|луганск|харьков|одесс|днепропетров"] },
+  { region: "Грузия / Абхазия", patterns: [r"грузи|тбилиси|батуми|абхаз|сухум|гудаут"] },
+  { region: "Молдова", patterns: [r"молдов|кишин|тираспол"] },
+  { region: "Прибалтика / Финляндия", patterns: [r"латви|риг|литв|вильнюс|эстони|таллин|финлянд|хельсинк"] },
+  { region: "Турция", patterns: [r"турци|анталь|денезли|адана|стамбул|антали"] },
+  { region: "Иран", patterns: [r"иран|тегеран|мешхе|ika\b"] },
+  { region: "Китай", patterns: [r"китай|кнр|урумчи|ханчжоу|дачжоу|сычуан"] },
+  { region: "Пакистан", patterns: [r"пакистан|шева|хайбер"] },
+  { region: "Афганистан", patterns: [r"афган|кабул|баграм|шинданд"] },
+  { region: "Сирия / Ближний Восток", patterns: [r"сири|хмеймим|латаки|дамаск|оаэ|дубай|кипр|ларнак"] },
+  { region: "Южная и Юго-Восточная Азия", patterns: [r"малайзи|индонези|инди[яи]|вьетнам|таиланд|коломбо|шри-ланк|монголи"] },
+  { region: "Африка", patterns: [r"либери|сприггс|spriggs|мали\b|гао\b|далоа|кот-д|алжир|тунис|марокко|судан|эфиопи|ангол|гвине|конго|юар"] },
+  { region: "Европа (Запад/Центр)", patterns: [r"португал|мемориа|англи|хемпшир|пофем|великобритани|лондон|германи|берлин|польш|серби|черногор|чехи|хорвати|швеци|норвеги|дани|нидерланд|бельги|швейцари|австри|венгри|румыни|болгари|греци|итали|испани|франци"] },
+  { region: "Америка / Австралия", patterns: [r"сша|канад|бразили|венесуэл|куб[аеы]|мексик|перу|чили|аргентин|австрали"] }
+];
+
+const RF_DEFS = [
+  // ЦФО
+  { district: "ЦФО", region: "Москва", patterns: [r"\bмоскв[аеыу]\b|шереметьев|внуков|жуковск|быков|остров|внуково"] },
+  { district: "ЦФО", region: "Московская область", patterns: [r"московск|домодедов|раменск|истринск|лечищев|коломн|подольск|люберц"] },
+  { district: "ЦФО", region: "Белгородская область", patterns: [r"белгородск|белгород"] },
+  { district: "ЦФО", region: "Брянская область", patterns: [r"брянск"] },
+  { district: "ЦФО", region: "Владимирская область", patterns: [r"владимирск|владимир|ковров|муром"] },
+  { district: "ЦФО", region: "Воронежская область", patterns: [r"воронежск|воронеж|борисоглебск|россош"] },
+  { district: "ЦФО", region: "Ивановская область", patterns: [r"ивановск|иванов"] },
+  { district: "ЦФО", region: "Калужская область", patterns: [r"калужск|калуг|грабцев|обнинск"] },
+  { district: "ЦФО", region: "Костромская область", patterns: [r"костромск|костром"] },
+  { district: "ЦФО", region: "Курская область", patterns: [r"курск"] },
+  { district: "ЦФО", region: "Липецкая область", patterns: [r"липецк|елец"] },
+  { district: "ЦФО", region: "Орловская область", patterns: [r"орловск|ор[её]л\b"] },
+  { district: "ЦФО", region: "Рязанская область", patterns: [r"рязанск|рязан"] },
+  { district: "ЦФО", region: "Смоленская область", patterns: [r"смоленск|северн"] },
+  { district: "ЦФО", region: "Тамбовская область", patterns: [r"тамбовск|тамбов|мичуринск"] },
+  { district: "ЦФО", region: "Тверская область", patterns: [r"тверск|\bтвер[ьи]\b"] },
+  { district: "ЦФО", region: "Тульская область", patterns: [r"тульск|\bтул[аеы]\b|новомосковск"] },
+  { district: "ЦФО", region: "Ярославская область", patterns: [r"ярославск|ярославл|туношн|рыбинск"] },
+
+  // СЗФО
+  { district: "СЗФО", region: "Санкт-Петербург", patterns: [r"санкт-петербург|петербург|пулков|пушкин"] },
+  { district: "СЗФО", region: "Ленинградская область", patterns: [r"ленинградск|гатчин|выборг|приозер|суходольск"] },
+  { district: "СЗФО", region: "Архангельская область / НАО", patterns: [r"архангельск|северодвинск|онега|котлас|волонг|варандей|ненецк|нарьян"] },
+  { district: "СЗФО", region: "Вологодская область", patterns: [r"вологодск|вологд|череповец"] },
+  { district: "СЗФО", region: "Калининградская область", patterns: [r"калининград|хараброво|х раброво|черняховск"] },
+  { district: "СЗФО", region: "Республика Карелия", patterns: [r"карели|петрозаводск|бесовец|сортавал|кондопог"] },
+  { district: "СЗФО", region: "Республика Коми", patterns: [r"коми\b|сыктывкар|ухт|воркут|печор|инт[аеы]\b|усинск"] },
+  { district: "СЗФО", region: "Мурманская область", patterns: [r"мурманск|апатит|кировск|мончегорск|кандалакш"] },
+  { district: "СЗФО", region: "Новгородская область", patterns: [r"новгородск|велик.*новгород|новгород"] },
+  { district: "СЗФО", region: "Псковская область", patterns: [r"псковск|псков"] },
+
+  // ЮФО
+  { district: "ЮФО", region: "Краснодарский край / Адыгея", patterns: [r"краснодарск|краснодар|сочи|адлер|анап|геленджик|новороссийск|тихорецк|старонижестеблиевск|красноармейск|адыге|майкоп"] },
+  { district: "ЮФО", region: "Ростовская область", patterns: [r"ростовск|ростов|таганрог|азов|волгодонск|шахт[ыа]"] },
+  { district: "ЮФО", region: "Волгоградская область", patterns: [r"волгоградск|волгоград|камышин|михайловк"] },
+  { district: "ЮФО", region: "Астраханская область", patterns: [r"астраханск|астрахан|ахтубинск"] },
+  { district: "ЮФО", region: "Республика Калмыкия", patterns: [r"калмык|элист"] },
+  { district: "ЮФО", region: "Республика Крым / Севастополь", patterns: [r"крым|симферопол|севастопол|джанкой|гурзуф|ялт|алушт|керч|феодос"] },
+
+  // СКФО
+  { district: "СКФО", region: "Ставропольский край", patterns: [r"ставропольск|ставропол|пятигорск|кисловодск|минеральн|невинномысск|незлобн"] },
+  { district: "СКФО", region: "Республика Дагестан", patterns: [r"дагестан|махачкал|каспийск|буйнакск|дербент"] },
+  { district: "СКФО", region: "Чеченская Республика", patterns: [r"чечн|грозн|червленн|шелковск"] },
+  { district: "СКФО", region: "Республика Ингушетия", patterns: [r"ингуш|назран|магас"] },
+  { district: "СКФО", region: "Кабардино-Балкария", patterns: [r"кабард|нальчик|прохладн"] },
+  { district: "СКФО", region: "Карачаево-Черкесия", patterns: [r"карачаев|черкесск"] },
+  { district: "СКФО", region: "Северная Осетия", patterns: [r"осети|владикавказ|беслан|моздок"] },
+
+  // ПФО
+  { district: "ПФО", region: "Республика Татарстан", patterns: [r"татарстан|казан|набережн|нижнекамск|бугульм|альметьевск|мензелинск|первушин|кушнаренк"] },
+  { district: "ПФО", region: "Республика Башкортостан", patterns: [r"башкорт|башкир|\bуф[аеы]\b|стерлитамак|салават|нефтекамск"] },
+  { district: "ПФО", region: "Самарская область", patterns: [r"самарск|самар|тольятти|сызрань|курумоч|юрьевск|волжанк"] },
+  { district: "ПФО", region: "Саратовская область", patterns: [r"саратовск|саратов|энгельс|балаков|вольск"] },
+  { district: "ПФО", region: "Нижегородская область", patterns: [r"нижегородск|нижн.*новгород|горьк|стригин|дзержинск|арзамас"] },
+  { district: "ПФО", region: "Пермский край", patterns: [r"пермск|\bперм[ьи]\b|большое савино|березник|соликамск"] },
+  { district: "ПФО", region: "Кировская область", patterns: [r"кировск|\bкиров\b|кирово-чепецк|вятск"] },
+  { district: "ПФО", region: "Оренбургская область", patterns: [r"оренбургск|оренбург|орск|бузулук|новотроицк"] },
+  { district: "ПФО", region: "Ульяновская область", patterns: [r"ульяновск|баратаевк|димитровград"] },
+  { district: "ПФО", region: "Пензенская область", patterns: [r"пензенск|пенз|кузнецк"] },
+  { district: "ПФО", region: "Удмуртия", patterns: [r"удмурт|ижевск|воткинск|сарапул"] },
+  { district: "ПФО", region: "Чувашия", patterns: [r"чуваш|чебоксар"] },
+  { district: "ПФО", region: "Марий Эл", patterns: [r"марий|йошкар"] },
+  { district: "ПФО", region: "Мордовия", patterns: [r"мордов|саранск"] },
+
+  // УФО
+  { district: "УФО", region: "Свердловская область", patterns: [r"свердловск|екатеринбург|кольцов|серов|нижний тагил|каменск-уральск|исток"] },
+  { district: "УФО", region: "Челябинская область", patterns: [r"челябинск|баландин|магнитогорск|златоуст|миасс"] },
+  { district: "УФО", region: "Тюменская область", patterns: [r"тюменск|тюмен|тобольск|рощино|ишим"] },
+  { district: "УФО", region: "ХМАО — Югра", patterns: [r"ханты|югра|нижневартовск|сургут|нефтеюганск|ханты-мансийск|когалым|покачи"] },
+  { district: "УФО", region: "ЯНАО", patterns: [r"ямал|ямало|салехард|надым|новый уренгой|ноябрьск|вынгапуровск"] },
+  { district: "УФО", region: "Курганская область", patterns: [r"курганск|курган|шадринск"] },
+
+  // СФО
+  { district: "СФО", region: "Красноярский край", patterns: [r"красноярск|емельяново|ачинск|канск|минусинск|норильск|алыкел|пясин|турухан|ербогач|диксон|\bтура\b|м\.?енисей|енисей"] },
+  { district: "СФО", region: "Иркутская область", patterns: [r"иркутск|братск|ангарск|усть-илимск|бодайбо|мама|усть-кут"] },
+  { district: "СФО", region: "Новосибирская область", patterns: [r"новосибирск|толмачево|бердск|искитим"] },
+  { district: "СФО", region: "Омская область", patterns: [r"омск|тара|исилькуль"] },
+  { district: "СФО", region: "Томская область", patterns: [r"томск|кедров|стрежев|колпашев"] },
+  { district: "СФО", region: "Кемеровская область", patterns: [r"кемеров|новокузнецк|спиченково|белов|прокопьевск"] },
+  { district: "СФО", region: "Алтайский край / Республика Алтай", patterns: [r"алтайск|барнаул|бийск|рубцовск|горно-алтай|кош-агач"] },
+  { district: "СФО", region: "Республика Хакасия", patterns: [r"хакас|абакан|саяногорск"] },
+  { district: "СФО", region: "Республика Тыва", patterns: [r"тыва|кызыл"] },
+
+  // ДФО
+  { district: "ДФО", region: "Республика Саха (Якутия)", patterns: [r"саха\b|якути|якутск|сангар|вилюйск|мирный|тикси|оленёк|оленек|батагай|депутатск|ленск|чульман|нерюнгр|арбынц"] },
+  { district: "ДФО", region: "Хабаровский край", patterns: [r"хабаровск|комсомольск-на-амуре|енгем"] },
+  { district: "ДФО", region: "Приморский край", patterns: [r"приморск|владивосток|артем|кневич|находк|уссурийск"] },
+  { district: "ДФО", region: "Камчатский край", patterns: [r"камчат|петропавловск-камчатск|палан|елизов|ключ[иы]|анавгай"] },
+  { district: "ДФО", region: "Сахалинская область", patterns: [r"сахалинск|южно-сахалинск|сахалин|охинск|корсаков"] },
+  { district: "ДФО", region: "Амурская область", patterns: [r"амурск|благовещенск|белогорск|свободн|зея|тында"] },
+  { district: "ДФО", region: "Магаданская область", patterns: [r"магаданск|магадан|сусуман"] },
+  { district: "ДФО", region: "Забайкальский край", patterns: [r"забайкальск|чита|чара|борз[яи]|краснокаменск"] },
+  { district: "ДФО", region: "Республика Бурятия", patterns: [r"бурят|улан-удэ|нижнеангарск|северобайкальск|кяхт"] },
+  { district: "ДФО", region: "Чукотский АО", patterns: [r"чукот|анадыр|провидени|певек|биллингс"] },
+  { district: "ДФО", region: "Еврейская АО", patterns: [r"еврейск|биробиджан"] }
+];
+
+function detectRegionInfo(inc) {
+  const text = [
+    inc.locationName || "",
+    inc.title || "",
+    inc.depName || ""
+  ].join(" ").toLowerCase();
+
+  // 1. Зарубежье по названию
+  for (const def of FOREIGN_DEFS) {
+    for (const p of def.patterns) {
+      if (new RegExp(p, "i").test(text)) {
+        return { district: "Зарубежье", region: def.region };
+      }
+    }
+  }
+
+  // 2. Регионы РФ по названию
+  for (const def of RF_DEFS) {
+    for (const p of def.patterns) {
+      if (new RegExp(p, "i").test(text)) {
+        return { district: def.district, region: def.region };
+      }
+    }
+  }
+
+  // 3. Fallback по координатам
+  const lat = Number(inc.lat), lon = Number(inc.lon);
+  if (Number.isFinite(lat) && Number.isFinite(lon)) {
+    const inRF = lat >= 41 && lat <= 82 && lon >= 19 && lon <= 180;
+    if (!inRF) {
+      return { district: "Зарубежье", region: "Зарубежье (прочее)" };
+    }
+    if (lat >= 54 && lat <= 57.5 && lon >= 36 && lon <= 40) return { district: "ЦФО", region: "Москва / Московская область" };
+    if (lat >= 58 && lat <= 61 && lon >= 28 && lon <= 33) return { district: "СЗФО", region: "Санкт-Петербург / Ленобласть" };
+    if (lat >= 43 && lat <= 47 && lon >= 37 && lon <= 42) return { district: "ЮФО", region: "Краснодарский край" };
+    if (lat >= 55 && lat <= 57 && lon >= 80 && lon <= 86) return { district: "СФО", region: "Новосибирская область" };
+    if (lat >= 55 && lat <= 58 && lon >= 59 && lon <= 63) return { district: "УФО", region: "Свердловская область" };
+    if (lat >= 52 && lat <= 56 && lon >= 103 && lon <= 110) return { district: "СФО", region: "Иркутская область" };
+    if (lat >= 43 && lat <= 46 && lon >= 130 && lon <= 134) return { district: "ДФО", region: "Приморский край" };
+    return { district: "Не определено", region: "Россия (регион не определён)" };
+  }
+
+  return { district: "Не определено", region: "Не указано" };
+}
+
+function getAllFactors(inc) {
+  const arr = [];
+  (inc.human || []).forEach(f => arr.push({ cat: "Человеческий фактор", name: f }));
+  (inc.weather || []).forEach(f => arr.push({ cat: "Погода / среда", name: f }));
+  (inc.tech || []).forEach(f => arr.push({ cat: "Техника", name: f }));
+  (inc.org || []).forEach(f => arr.push({ cat: "Организация", name: f }));
+  return arr;
+}
 
 function sevColor(sev) {
   if (sev === "fatal") return "#f85149";
@@ -308,7 +502,7 @@ function sevColor(sev) {
 /* ============================================================
    КАРТА LEAFLET (Яндекс-тайлы, без флага Leaflet)
    ============================================================ */
-function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
+function AccidentMap({ incidents, selectedId, onSelect, showRoutes, regionInfoMap }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const layerRef = useRef(null);
@@ -348,7 +542,7 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
     if (!map || !layer || !window.L) return;
     layer.clearLayers();
 
-    const valid = incidents.filter(i => Number.isFinite(i.lat) && Number.isFinite(i.lon));
+    const valid = incidents.filter(i => Number.isFinite(Number(i.lat)) && Number.isFinite(Number(i.lon)));
 
     if (showRoutes) {
       valid.forEach(inc => {
@@ -390,15 +584,18 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       const active = inc.id === selectedId;
       const color = sevColor(inc.severity);
       const r = active ? 9 : Math.max(5, Math.min(12, 4 + (inc.fatalities || 0) * 0.15));
-      const marker = window.L.circleMarker([inc.lat, inc.lon], {
+      const ri = regionInfoMap && regionInfoMap[inc.id];
+      const regionLabel = ri ? `${ri.district} · ${ri.region}` : "";
+      const marker = window.L.circleMarker([Number(inc.lat), Number(inc.lon)], {
         radius: r,
         fillColor: color,
-        color: active ? "#ffffff" : "#0d1117",
-        weight: active ? 2.5 : 1.5,
-        fillOpacity: 0.95
+        color: active ? "#ffffff" : (inc.geoFallback ? "#8b949e" : "#0d1117"),
+        weight: active ? 2.5 : (inc.geoFallback ? 2 : 1.5),
+        dashArray: inc.geoFallback ? "3 3" : null,
+        fillOpacity: inc.geoFallback ? 0.7 : 0.95
       });
       marker.bindTooltip(
-        `${inc.date} · ${inc.aircraftType}<br/>${inc.locationName}`,
+        `${inc.date} · ${inc.aircraftType}<br/>${inc.locationName}${regionLabel ? "<br/><b>" + regionLabel + "</b>" : ""}${inc.geoFallback ? "<br/>≈ координаты приблизительные" : ""}`,
         { direction: "top", sticky: true }
       );
       marker.on("click", () => onSelect(inc));
@@ -408,7 +605,7 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
     const key = incidents.map(i => i.id).join("|").slice(0, 240) + ":" + incidents.length;
     fitAllRef.current = () => {
       if (!valid.length) return;
-      const bounds = window.L.latLngBounds(valid.map(i => [i.lat, i.lon]));
+      const bounds = window.L.latLngBounds(valid.map(i => [Number(i.lat), Number(i.lon)]));
       if (bounds.isValid()) map.fitBounds(bounds.pad(0.25), { maxZoom: 6 });
     };
     if (valid.length && lastFitKey.current !== key) {
@@ -416,11 +613,11 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
       fitAllRef.current();
     } else if (selectedId) {
       const sel = valid.find(i => i.id === selectedId);
-      if (sel && !map.getBounds().contains([sel.lat, sel.lon])) {
-        map.panTo([sel.lat, sel.lon]);
+      if (sel && !map.getBounds().contains([Number(sel.lat), Number(sel.lon)])) {
+        map.panTo([Number(sel.lat), Number(sel.lon)]);
       }
     }
-  }, [incidents, selectedId, showRoutes]);
+  }, [incidents, selectedId, showRoutes, regionInfoMap]);
 
   if (!window.L) {
     return <div className="card">Карта недоступна: библиотека Leaflet не загрузилась.</div>;
@@ -438,23 +635,15 @@ function AccidentMap({ incidents, selectedId, onSelect, showRoutes }) {
         <div className="legend-row"><span className="dot" style={{ background: "#d29922" }}></span> Серьёзное</div>
         <div className="legend-row"><span className="dot" style={{ background: "#2ea043" }}></span> Незначительное</div>
         <div className="legend-row"><span className="dot" style={{ background: "#388bfd" }}></span> Событие/инцидент</div>
+        <div className="legend-row"><span className="dot" style={{ background: "#555", border: "1px dashed #fff" }}></span> ≈ приблизительно</div>
       </div>
     </div>
   );
 }
 
 /* ============================================================
-   ФАКТОРЫ И ПАУТИНА
+   ПАУТИНА ФАКТОРОВ
    ============================================================ */
-function getAllFactors(inc) {
-  const arr = [];
-  (inc.human || []).forEach(f => arr.push({ cat: "Человеческий фактор", name: f }));
-  (inc.weather || []).forEach(f => arr.push({ cat: "Погода / среда", name: f }));
-  (inc.tech || []).forEach(f => arr.push({ cat: "Техника", name: f }));
-  (inc.org || []).forEach(f => arr.push({ cat: "Организация", name: f }));
-  return arr;
-}
-
 function buildFactorWeb(incidents) {
   const counts = {};
   const co = {};
@@ -536,7 +725,7 @@ function BarList({ data, color = "#58a6ff", showShare = false }) {
             <div className="bar-track">
               <div className="bar-fill" style={{ width: (d.value / max * 100) + "%", background: color }}></div>
             </div>
-            <div className="bar-val" title={`Взвешенный вклад: ${d.value}${extra}${cases}`}>
+            <div className="bar-val" title={`${d.value}${extra}${cases}`}>
               {d.value}{extra}
             </div>
           </div>
@@ -547,7 +736,7 @@ function BarList({ data, color = "#58a6ff", showShare = false }) {
 }
 
 /* ============================================================
-   ПРОГНОЗНАЯ МОДЕЛЬ (калиброванная, с объяснением драйверов)
+   ПРОГНОЗНАЯ МОДЕЛЬ
    ============================================================ */
 function predictRisk(incidents, params) {
   const { category, phase, weatherFlags, terrain, crewExp, operatorType, season } = params;
@@ -583,11 +772,8 @@ function predictRisk(incidents, params) {
     if (inc.severity === "fatal" || inc.severity === "serious") numFatal += w;
   });
 
-  // Сглаживание Лапласа: на маленькой выборке не даём сразу 100%
-  const probRaw = totalW > 0 ? numFatal / totalW : 0;
   const probSmooth = (numFatal + 0.5) / (totalW + 1.0);
 
-  // Драйверы: взвешенная сумма + доля вклада + число кейсов
   const driverStats = {};
   let totalFactorWeight = 0;
   base.forEach(inc => {
@@ -618,10 +804,10 @@ function predictRisk(incidents, params) {
     .slice(0, 5)
     .map(x => x.inc);
 
-  // Тренд по годам (сглаженный)
   const byYear = {};
   incidents.forEach(inc => {
-    const y = inc.date.slice(0, 4);
+    const y = (inc.date || "").slice(0, 4);
+    if (!y) return;
     const val = inc.severity === "fatal" ? 3 : inc.severity === "serious" ? 2 : 1;
     byYear[y] = (byYear[y] || 0) + val;
   });
@@ -644,7 +830,6 @@ function predictRisk(incidents, params) {
     let num = 0, den = 0;
     xs.forEach((x, i) => { num += (x - mx) * (ys[i] - my); den += (x - mx) * (x - mx); });
     let slope = den ? num / den : 0;
-    // ограничиваем наклон, чтобы один выброс не ломал прогноз
     const maxSlope = Math.max(2, my * 0.25);
     slope = Math.max(-maxSlope, Math.min(maxSlope, slope));
     const lastYear = parseInt(years[years.length - 1], 10);
@@ -657,7 +842,6 @@ function predictRisk(incidents, params) {
     }
   }
 
-  // Индекс риска: сглаженная вероятность + вклад топ-драйверов, с учётом уверенности выборки
   const confidenceFactor = Math.min(1, base.length / 12);
   const topShare = drivers.slice(0, 3).reduce((a, b) => a + b.share, 0);
   const rawScore = probSmooth * 70 * confidenceFactor + Math.min(30, topShare * 0.3);
@@ -679,8 +863,9 @@ function predictRisk(incidents, params) {
    ============================================================ */
 function normalizeImportedRecord(r, idx) {
   const fixed = fixMojibakeDeep(r);
-  return {
+  const rec = {
     id: fixed.id || ("IMP-" + Date.now() + "-" + idx),
+    year: parseInt(fixed.year, 10) || parseInt(String(fixed.date || "").slice(0, 4), 10) || null,
     date: fixed.date || "2024-01-01",
     title: fixed.title || (fixed.aircraftType ? fixed.aircraftType + " — " + (fixed.locationName || "") : "Происшествие"),
     aircraftType: fixed.aircraftType || "Не указан",
@@ -691,6 +876,7 @@ function normalizeImportedRecord(r, idx) {
     locationName: fixed.locationName || "Не указано",
     lat: Number.isFinite(parseFloat(fixed.lat)) ? parseFloat(fixed.lat) : 61.0,
     lon: Number.isFinite(parseFloat(fixed.lon)) ? parseFloat(fixed.lon) : 99.0,
+    geoFallback: Boolean(fixed.geoFallback),
     depName: fixed.depName || "",
     depLat: Number.isFinite(parseFloat(fixed.depLat)) ? parseFloat(fixed.depLat) : 61.0,
     depLon: Number.isFinite(parseFloat(fixed.depLon)) ? parseFloat(fixed.depLon) : 99.0,
@@ -709,6 +895,7 @@ function normalizeImportedRecord(r, idx) {
     consequences: fixed.consequences || "",
     makUrl: fixed.makUrl || "https://mak-iac.org/rassledovaniya/"
   };
+  return rec;
 }
 
 function parseImportedText(text) {
@@ -761,7 +948,10 @@ function parseImportedText(text) {
 
 function mergeIncidents(existing, incoming) {
   const map = new Map();
-  const keyOf = i => [i.date || "", i.aircraftType || "", i.locationName || ""].join("|").toLowerCase();
+  const keyOf = i => [
+    i.date || "", i.aircraftType || "", i.locationName || "",
+    i.reg || "", i.fatalities || 0
+  ].join("|").toLowerCase();
   existing.forEach(i => map.set(keyOf(i), i));
   incoming.forEach(i => map.set(keyOf(i), i));
   return Array.from(map.values());
@@ -816,6 +1006,22 @@ function buildForecastMarkdown(params, prediction) {
   return lines.join("\n");
 }
 
+function buildRegionsMarkdown(regionStats, districtStats) {
+  const lines = [];
+  lines.push("# Сводка происшествий по регионам");
+  lines.push("");
+  lines.push("## Федеральные округа / группы");
+  districtStats.forEach(d => {
+    lines.push(`- **${d.district}**: происшествий ${d.count}, катастроф ${d.fatal}, погибших ${d.deaths}, доля ${d.share}%`);
+  });
+  lines.push("");
+  lines.push("## Субъекты РФ / страны");
+  regionStats.forEach(r => {
+    lines.push(`- ${r.district} — **${r.region}**: происшествий ${r.count}, катастроф ${r.fatal}, погибших ${r.deaths}, топ ВС: ${r.topAircraft || "—"}, топ фактор: ${r.topFactor || "—"}`);
+  });
+  return lines.join("\n");
+}
+
 /* ============================================================
    ГЛАВНЫЙ КОМПОНЕНТ
    ============================================================ */
@@ -823,10 +1029,14 @@ function App() {
   const [tab, setTab] = useState("map");
   const [incidents, setIncidents] = useState(INITIAL_INCIDENTS);
   const [selectedId, setSelectedId] = useState(INITIAL_INCIDENTS[0].id);
+
+  // Фильтры
   const [catFilter, setCatFilter] = useState("Все");
   const [phaseFilter, setPhaseFilter] = useState("Все");
   const [sevFilter, setSevFilter] = useState("Все");
-  const [yearFrom, setYearFrom] = useState("2010");
+  const [districtFilter, setDistrictFilter] = useState("Все");
+  const [regionFilter, setRegionFilter] = useState("Все");
+  const [yearFrom, setYearFrom] = useState("2004");
   const [yearTo, setYearTo] = useState("2026");
   const [searchText, setSearchText] = useState("");
   const [showRoutes, setShowRoutes] = useState(true);
@@ -852,32 +1062,60 @@ function App() {
         const extraRaw = JSON.parse(raw);
         if (Array.isArray(extraRaw) && extraRaw.length) {
           const fixedExtra = extraRaw.map((r, i) => normalizeImportedRecord(r, i));
-          setIncidents([...INITIAL_INCIDENTS, ...fixedExtra]);
+          setIncidents(mergeIncidents(INITIAL_INCIDENTS, fixedExtra));
           localStorage.setItem("aviation_custom_incidents_v1", JSON.stringify(fixedExtra));
         }
       }
     } catch (e) {}
   }, []);
 
+  // Классификация всех записей по регионам
+  const regionInfoMap = useMemo(() => {
+    const map = {};
+    incidents.forEach(inc => { map[inc.id] = detectRegionInfo(inc); });
+    return map;
+  }, [incidents]);
+
+  // Доступные регионы в выбранном федеральном округе
+  const regionsInDistrict = useMemo(() => {
+    const set = new Set();
+    incidents.forEach(inc => {
+      const ri = regionInfoMap[inc.id];
+      if (!ri) return;
+      if (districtFilter !== "Все" && ri.district !== districtFilter) return;
+      set.add(ri.region);
+    });
+    return ["Все", ...Array.from(set).sort((a, b) => a.localeCompare(b, "ru"))];
+  }, [incidents, regionInfoMap, districtFilter]);
+
+  useEffect(() => {
+    if (regionFilter !== "Все" && !regionsInDistrict.includes(regionFilter)) {
+      setRegionFilter("Все");
+    }
+  }, [districtFilter, regionsInDistrict, regionFilter]);
+
   const filtered = useMemo(() => {
     const yf = parseInt(yearFrom, 10) || 1900;
     const yt = parseInt(yearTo, 10) || 2100;
     const q = searchText.trim().toLowerCase();
     return incidents.filter(inc => {
-      const y = parseInt(inc.date.slice(0, 4), 10);
-      if (y < yf || y > yt) return false;
+      const y = parseInt((inc.date || "").slice(0, 4), 10);
+      if (y && (y < yf || y > yt)) return false;
       if (catFilter !== "Все" && inc.category !== catFilter) return false;
       if (phaseFilter !== "Все" && inc.phase !== phaseFilter) return false;
       if (sevFilter !== "Все" && inc.severity !== sevFilter) return false;
+      const ri = regionInfoMap[inc.id] || { district: "Не определено", region: "Не указано" };
+      if (districtFilter !== "Все" && ri.district !== districtFilter) return false;
+      if (regionFilter !== "Все" && ri.region !== regionFilter) return false;
       if (activeFactor && !getAllFactors(inc).some(f => f.name === activeFactor)) return false;
       if (q) {
-        const blob = [inc.title, inc.aircraftType, inc.operator, inc.locationName, inc.causesSummary, inc.reg]
+        const blob = [inc.title, inc.aircraftType, inc.operator, inc.locationName, inc.causesSummary, inc.reg, ri.district, ri.region]
           .join(" ").toLowerCase();
         if (!blob.includes(q)) return false;
       }
       return true;
     });
-  }, [incidents, catFilter, phaseFilter, sevFilter, yearFrom, yearTo, searchText, activeFactor]);
+  }, [incidents, catFilter, phaseFilter, sevFilter, districtFilter, regionFilter, yearFrom, yearTo, searchText, activeFactor, regionInfoMap]);
 
   useEffect(() => {
     if (filtered.length && !filtered.some(i => i.id === selectedId)) {
@@ -894,6 +1132,84 @@ function App() {
     const heli = filtered.filter(i => i.category === "Вертолёт").length;
     return { total, fatal, deaths, heli };
   }, [filtered]);
+
+  // Региональная статистика по всей текущей выборке (с учётом остальных фильтров, но без district/region? Лучше с учётом всех фильтров кроме district/region для таблицы? Сделаем по incidents с фильтрами года/типа/тяжести/поиска/фактора, чтобы таблица была полезна для перехода)
+  const regionalData = useMemo(() => {
+    const yf = parseInt(yearFrom, 10) || 1900;
+    const yt = parseInt(yearTo, 10) || 2100;
+    const q = searchText.trim().toLowerCase();
+    const base = incidents.filter(inc => {
+      const y = parseInt((inc.date || "").slice(0, 4), 10);
+      if (y && (y < yf || y > yt)) return false;
+      if (catFilter !== "Все" && inc.category !== catFilter) return false;
+      if (phaseFilter !== "Все" && inc.phase !== phaseFilter) return false;
+      if (sevFilter !== "Все" && inc.severity !== sevFilter) return false;
+      if (activeFactor && !getAllFactors(inc).some(f => f.name === activeFactor)) return false;
+      if (q) {
+        const ri = regionInfoMap[inc.id] || {};
+        const blob = [inc.title, inc.aircraftType, inc.operator, inc.locationName, inc.causesSummary, inc.reg, ri.district, ri.region]
+          .join(" ").toLowerCase();
+        if (!blob.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const distMap = {};
+    const regMap = {};
+
+    base.forEach(inc => {
+      const ri = regionInfoMap[inc.id] || { district: "Не определено", region: "Не указано" };
+      const d = ri.district;
+      const rkey = d + "||" + ri.region;
+      const isFatal = inc.severity === "fatal";
+      const deaths = inc.fatalities || 0;
+
+      if (!distMap[d]) distMap[d] = { district: d, count: 0, fatal: 0, deaths: 0 };
+      distMap[d].count++;
+      if (isFatal) distMap[d].fatal++;
+      distMap[d].deaths += deaths;
+
+      if (!regMap[rkey]) {
+        regMap[rkey] = {
+          key: rkey, district: d, region: ri.region,
+          count: 0, fatal: 0, deaths: 0,
+          aircraft: {}, factors: {}
+        };
+      }
+      regMap[rkey].count++;
+      if (isFatal) regMap[rkey].fatal++;
+      regMap[rkey].deaths += deaths;
+      regMap[rkey].aircraft[inc.aircraftType] = (regMap[rkey].aircraft[inc.aircraftType] || 0) + 1;
+      [...new Set(getAllFactors(inc).map(f => f.name))].forEach(fn => {
+        regMap[rkey].factors[fn] = (regMap[rkey].factors[fn] || 0) + 1;
+      });
+    });
+
+    const totalBase = base.length || 1;
+    const districtStats = Object.values(distMap).map(d => ({
+      ...d,
+      share: Math.round((d.count / totalBase) * 100)
+    })).sort((a, b) => {
+      if (a.district === "Все") return -1;
+      const ia = DISTRICTS_ORDER.indexOf(a.district);
+      const ib = DISTRICTS_ORDER.indexOf(b.district);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      return b.count - a.count;
+    });
+
+    const regionStats = Object.values(regMap).map(r => {
+      const topAircraft = Object.entries(r.aircraft).sort((a, b) => b[1] - a[1])[0];
+      const topFactor = Object.entries(r.factors).sort((a, b) => b[1] - a[1])[0];
+      return {
+        ...r,
+        share: Math.round((r.count / totalBase) * 100),
+        topAircraft: topAircraft ? `${topAircraft[0]} (${topAircraft[1]})` : "",
+        topFactor: topFactor ? `${topFactor[0]} (${topFactor[1]})` : ""
+      };
+    }).sort((a, b) => b.count - a.count || b.deaths - a.deaths);
+
+    return { districtStats, regionStats, baseCount: base.length };
+  }, [incidents, catFilter, phaseFilter, sevFilter, yearFrom, yearTo, searchText, activeFactor, regionInfoMap]);
 
   const byCategory = useMemo(() => {
     const m = {};
@@ -916,7 +1232,12 @@ function App() {
       .sort((a, b) => b.value - a.value).slice(0, 9);
   }, [filtered]);
 
-  const prediction = useMemo(() => predictRisk(incidents, forecastParams), [incidents, forecastParams]);
+  // Для прогноза используем отфильтрованную выборку, если она не слишком мала, иначе всю базу
+  const forecastBase = useMemo(() => {
+    return filtered.length >= 5 ? filtered : incidents;
+  }, [filtered, incidents]);
+
+  const prediction = useMemo(() => predictRisk(forecastBase, forecastParams), [forecastBase, forecastParams]);
 
   function applyImportedRecords(records) {
     const merged = mergeIncidents(incidents, records);
@@ -964,12 +1285,17 @@ function App() {
   }
 
   function exportJson() {
-    downloadText("mak_incidents.json", JSON.stringify(incidents, null, 2), "application/json;charset=utf-8");
+    downloadText("mak_incidents_all.json", JSON.stringify(incidents, null, 2), "application/json;charset=utf-8");
   }
 
   function exportForecastMd() {
     const md = buildForecastMarkdown(forecastParams, prediction);
     downloadText("aviation_forecast.md", md, "text/markdown;charset=utf-8");
+  }
+
+  function exportRegionsMd() {
+    const md = buildRegionsMarkdown(regionalData.regionStats, regionalData.districtStats);
+    downloadText("mak_regions_summary.md", md, "text/markdown;charset=utf-8");
   }
 
   function toggleWeatherFlag(flag) {
@@ -979,7 +1305,14 @@ function App() {
     });
   }
 
+  function selectRegionOnMap(district, region) {
+    setDistrictFilter(district || "Все");
+    setRegionFilter(region || "Все");
+    setTab("map");
+  }
+
   const riskColor = prediction.score >= 65 ? "#f85149" : prediction.score >= 40 ? "#d29922" : "#2ea043";
+  const maxDistrictCount = Math.max(1, ...regionalData.districtStats.map(d => d.count));
 
   return (
     <div className="app">
@@ -987,12 +1320,13 @@ function App() {
         <div>
           <h1>✈️ Aviation Safety Intelligence <span className="h1sub">· отчёты МАК</span></h1>
           <div className="subtitle">
-            Карта происшествий · маршруты · анализ причин · паутина зависимостей · прогноз рисков
+            Карта происшествий · регионы · маршруты · анализ причин · паутина зависимостей · прогноз рисков
           </div>
         </div>
         <div className="header-right no-print">
           <div className="tabs">
             <button className={"tab" + (tab === "map" ? " active" : "")} onClick={() => setTab("map")}>🗺 Карта</button>
+            <button className={"tab" + (tab === "regions" ? " active" : "")} onClick={() => setTab("regions")}>📍 Регионы</button>
             <button className={"tab" + (tab === "analysis" ? " active" : "")} onClick={() => setTab("analysis")}>🕸 Причины и связи</button>
             <button className={"tab" + (tab === "forecast" ? " active" : "")} onClick={() => setTab("forecast")}>📈 Прогноз</button>
             <button className={"tab" + (tab === "data" ? " active" : "")} onClick={() => setTab("data")}>📂 Данные МАК</button>
@@ -1021,7 +1355,21 @@ function App() {
                 <div className="filters">
                   <div className="filter">
                     <span>Поиск</span>
-                    <input type="text" placeholder="Тип, борт, место…" value={searchText} onChange={e => setSearchText(e.target.value)} />
+                    <input type="text" placeholder="Тип, борт, место, регион…" value={searchText} onChange={e => setSearchText(e.target.value)} />
+                  </div>
+                </div>
+                <div className="filters">
+                  <div className="filter">
+                    <span>Федеральный округ / Зарубежье</span>
+                    <select value={districtFilter} onChange={e => { setDistrictFilter(e.target.value); setRegionFilter("Все"); }}>
+                      {DISTRICTS_ORDER.map(d => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                  </div>
+                  <div className="filter">
+                    <span>Субъект / страна</span>
+                    <select value={regionFilter} onChange={e => setRegionFilter(e.target.value)}>
+                      {regionsInDistrict.map(r => <option key={r} value={r}>{r}</option>)}
+                    </select>
                   </div>
                 </div>
                 <div className="filters">
@@ -1054,10 +1402,16 @@ function App() {
                     <input type="number" value={yearTo} onChange={e => setYearTo(e.target.value)} />
                   </div>
                 </div>
-                {activeFactor && (
+                {(activeFactor || districtFilter !== "Все" || regionFilter !== "Все") && (
                   <div style={{ marginTop: 6 }}>
-                    <span className="muted">Фильтр по фактору: </span>
-                    <span className="tag active" onClick={() => setActiveFactor(null)}>{activeFactor} ✕</span>
+                    {districtFilter !== "Все" && (
+                      <span className="tag active" onClick={() => { setDistrictFilter("Все"); setRegionFilter("Все"); }}>
+                        {districtFilter}{regionFilter !== "Все" ? " / " + regionFilter : ""} ✕
+                      </span>
+                    )}
+                    {activeFactor && (
+                      <span className="tag active" onClick={() => setActiveFactor(null)}>Фактор: {activeFactor} ✕</span>
+                    )}
                   </div>
                 )}
               </div>
@@ -1070,19 +1424,25 @@ function App() {
                   </label>
                 </div>
                 <div className="inc-list">
-                  {filtered.map(inc => (
-                    <div key={inc.id} className={"inc-item" + (selected && selected.id === inc.id ? " active" : "")}
-                         onClick={() => setSelectedId(inc.id)}>
-                      <div className="inc-top">
-                        <span>{inc.aircraftType}</span>
-                        <span className={"sev sev-" + inc.severity}>
-                          {inc.fatalities > 0 ? inc.fatalities + " погиб." : SEV_LABELS[inc.severity].split(" ")[0]}
-                        </span>
+                  {filtered.map(inc => {
+                    const ri = regionInfoMap[inc.id];
+                    return (
+                      <div key={inc.id} className={"inc-item" + (selected && selected.id === inc.id ? " active" : "")}
+                           onClick={() => setSelectedId(inc.id)}>
+                        <div className="inc-top">
+                          <span>{inc.geoFallback ? "≈ " : ""}{inc.aircraftType}</span>
+                          <span className={"sev sev-" + inc.severity}>
+                            {inc.fatalities > 0 ? inc.fatalities + " погиб." : SEV_LABELS[inc.severity].split(" ")[0]}
+                          </span>
+                        </div>
+                        <div className="inc-meta">
+                          {inc.date} · {inc.locationName}
+                          {ri && <span className="region-badge">{ri.district}: {ri.region}</span>}
+                        </div>
+                        <div className="inc-meta">{inc.operator} · этап: {inc.phase}</div>
                       </div>
-                      <div className="inc-meta">{inc.date} · {inc.locationName}</div>
-                      <div className="inc-meta">{inc.operator} · этап: {inc.phase}</div>
-                    </div>
-                  ))}
+                    );
+                  })}
                   {!filtered.length && <div className="muted">Нет записей по текущим фильтрам.</div>}
                 </div>
               </div>
@@ -1094,6 +1454,7 @@ function App() {
                 selectedId={selected ? selected.id : null}
                 onSelect={inc => setSelectedId(inc.id)}
                 showRoutes={showRoutes}
+                regionInfoMap={regionInfoMap}
               />
 
               {selected && (
@@ -1104,6 +1465,18 @@ function App() {
                   </div>
                   <div className="muted" style={{ margin: "6px 0 8px" }}>
                     {selected.date} · {selected.locationName} · {selected.operator} ({selected.operatorType}) · борт {selected.reg || "—"}
+                  </div>
+                  <div style={{ marginBottom: 6 }}>
+                    {regionInfoMap[selected.id] && (
+                      <span className="region-badge" style={{ marginLeft: 0 }}>
+                        {regionInfoMap[selected.id].district} · {regionInfoMap[selected.id].region}
+                      </span>
+                    )}
+                    {selected.geoFallback && (
+                      <span className="tag" style={{ borderColor: "#d29922", color: "#f0d58a" }}>
+                        ≈ координаты приблизительные (по региону)
+                      </span>
+                    )}
                   </div>
                   <div style={{ fontSize: 13, lineHeight: 1.5 }}>
                     <b>Маршрут:</b> {selected.depName || "—"} → {selected.dstName || "—"} · <b>Этап:</b> {selected.phase}<br />
@@ -1118,13 +1491,102 @@ function App() {
                       </span>
                     ))}
                   </div>
-                  <div style={{ marginTop: 10, display: "flex", gap: 8 }}>
+                  <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <a className="act-btn primary" href={selected.makUrl} target="_blank" rel="noopener">Открыть раздел МАК ↗</a>
                     <button className="act-btn" onClick={() => setTab("forecast")}>Оценить похожий риск →</button>
+                    {regionInfoMap[selected.id] && (
+                      <button className="act-btn" onClick={() => selectRegionOnMap(regionInfoMap[selected.id].district, regionInfoMap[selected.id].region)}>
+                        Показать весь регион
+                      </button>
+                    )}
                   </div>
                 </div>
               )}
             </div>
+          </div>
+        </>
+      )}
+
+      {tab === "regions" && (
+        <>
+          <div className="card">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+              <div>
+                <h3 style={{ margin: 0 }}>📍 Разбивка по федеральным округам и регионам</h3>
+                <div className="muted">
+                  Учитываются текущие фильтры (год {yearFrom}–{yearTo}, категория, этап, тяжесть, поиск). Всего в срезе: {regionalData.baseCount}.
+                </div>
+              </div>
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="act-btn" onClick={() => { setDistrictFilter("Все"); setRegionFilter("Все"); }}>Сбросить регион</button>
+                <button className="act-btn primary" onClick={exportRegionsMd}>⬇ Сводка по регионам (.md)</button>
+              </div>
+            </div>
+          </div>
+
+          <div className="district-grid">
+            {regionalData.districtStats.map(d => (
+              <div key={d.district}
+                   className={"district-card" + (districtFilter === d.district ? " active" : "")}
+                   onClick={() => selectRegionOnMap(d.district, "Все")}>
+                <div className="district-name">{d.district}</div>
+                <div className="district-meta">
+                  Происшествий: <b>{d.count}</b> ({d.share}%) · катастроф: <b style={{ color: "#ff7b72" }}>{d.fatal}</b> · погибших: <b>{d.deaths}</b>
+                </div>
+                <div className="bar-track" style={{ marginTop: 8 }}>
+                  <div className="bar-fill" style={{ width: (d.count / maxDistrictCount * 100) + "%" }}></div>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div className="card">
+            <h3>Субъекты РФ и зарубежные направления ({regionalData.regionStats.length})</h3>
+            <div style={{ overflowX: "auto" }}>
+              <table className="region-table">
+                <thead>
+                  <tr>
+                    <th>Округ</th>
+                    <th>Регион / страна</th>
+                    <th>Происш.</th>
+                    <th>Катастроф</th>
+                    <th>Погибших</th>
+                    <th>Доля</th>
+                    <th>Топ ВС</th>
+                    <th>Топ фактор</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {regionalData.regionStats
+                    .filter(r => districtFilter === "Все" || r.district === districtFilter)
+                    .filter(r => regionFilter === "Все" || r.region === regionFilter)
+                    .map(r => (
+                      <tr key={r.key}>
+                        <td>{r.district}</td>
+                        <td><b>{r.region}</b></td>
+                        <td>{r.count}</td>
+                        <td style={{ color: r.fatal > 0 ? "#ff7b72" : "#8b949e" }}>{r.fatal}</td>
+                        <td>{r.deaths}</td>
+                        <td>
+                          <span className="region-bar" style={{ width: Math.max(4, r.share * 1.5) + "px" }}></span>
+                          {r.share}%
+                        </td>
+                        <td>{r.topAircraft || "—"}</td>
+                        <td>{r.topFactor || "—"}</td>
+                        <td>
+                          <button className="act-btn" onClick={() => selectRegionOnMap(r.district, r.region)}>
+                            На карту
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                </tbody>
+              </table>
+            </div>
+            {regionalData.regionStats.length === 0 && (
+              <div className="muted">Нет данных по текущим фильтрам.</div>
+            )}
           </div>
         </>
       )}
@@ -1135,6 +1597,7 @@ function App() {
             <h3>🕸 Паутина зависимостей факторов</h3>
             <div className="muted" style={{ marginBottom: 8 }}>
               Узлы — факторы (размер = число случаев). Рёбра — совместная встречаемость. Кликните по фактору, чтобы отфильтровать кейсы.
+              {districtFilter !== "Все" && <> Активный регион: <b>{districtFilter}{regionFilter !== "Все" ? " / " + regionFilter : ""}</b>.</>}
             </div>
             <FactorWeb incidents={filtered} activeFactor={activeFactor} onSelectFactor={setActiveFactor} />
             {activeFactor && (
@@ -1162,131 +1625,134 @@ function App() {
       )}
 
       {tab === "forecast" && (
-        <>
-          <div className="two-col">
-            <div className="card">
-              <h3>📈 Оценка риска и сценарий</h3>
-              <div className="form-grid">
-                <label className="field">Категория ВС
-                  <select value={forecastParams.category} onChange={e => setForecastParams(p => ({ ...p, category: e.target.value }))}>
-                    {CATEGORIES.filter(c => c !== "Все").map(c => <option key={c} value={c}>{c}</option>)}
-                  </select>
-                </label>
-                <label className="field">Этап полёта
-                  <select value={forecastParams.phase} onChange={e => setForecastParams(p => ({ ...p, phase: e.target.value }))}>
-                    {PHASES.filter(p => p !== "Все").map(p => <option key={p} value={p}>{p}</option>)}
-                  </select>
-                </label>
-                <label className="field">Тип эксплуатанта
-                  <select value={forecastParams.operatorType} onChange={e => setForecastParams(p => ({ ...p, operatorType: e.target.value }))}>
-                    {["Регулярный перевозчик", "Региональный перевозчик", "Авиация спецприменения", "Государственная / спец", "Малая авиация", "Испытания", "Все"]
-                      .map(o => <option key={o} value={o}>{o}</option>)}
-                  </select>
-                </label>
-                <label className="field">Опыт экипажа
-                  <select value={forecastParams.crewExp} onChange={e => setForecastParams(p => ({ ...p, crewExp: e.target.value }))}>
-                    <option value="Низкий (<500 ч)">Низкий (&lt;500 ч)</option>
-                    <option value="Средний (500–2000 ч)">Средний (500–2000 ч)</option>
-                    <option value="Высокий (>2000 ч)">Высокий (&gt;2000 ч)</option>
-                  </select>
-                </label>
-                <label className="field">Рельеф / среда
-                  <select value={forecastParams.terrain} onChange={e => setForecastParams(p => ({ ...p, terrain: e.target.value }))}>
-                    <option value="Равнина">Равнина</option>
-                    <option value="Горная местность">Горная местность</option>
-                    <option value="Вода">Вода / побережье</option>
-                  </select>
-                </label>
-                <label className="field">Сезон
-                  <select value={forecastParams.season} onChange={e => setForecastParams(p => ({ ...p, season: e.target.value }))}>
-                    <option value="Зима">Зима</option>
-                    <option value="Весна">Весна</option>
-                    <option value="Лето">Лето</option>
-                    <option value="Осень">Осень</option>
-                  </select>
-                </label>
-              </div>
-              <div style={{ marginTop: 10, fontSize: 12, color: "#8b949e" }}>Погодные / средовые условия:</div>
-              <div>
-                {["Туман", "Низкая облачность", "Обледенение", "Снег", "Метель", "Гроза", "Ливень", "Ветер", "Ночь", "Горная местность", "Вода"].map(w => (
-                  <span key={w} className={"tag" + (forecastParams.weatherFlags.includes(w) ? " active" : "")}
-                        onClick={() => toggleWeatherFlag(w)}>{w}</span>
-                ))}
-              </div>
-              <div style={{ marginTop: 14 }}>
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}>
-                  <span>Индекс риска (относительный)</span>
-                  <span style={{ color: riskColor }}>{prediction.score} / 100</span>
-                </div>
-                <div className="risk-meter">
-                  <div className="risk-fill" style={{ width: prediction.score + "%", background: riskColor }}></div>
-                </div>
-                <div className="muted">
-                  Вероятность тяжёлого исхода по историческим аналогам: <b>{prediction.probability}%</b> · выборка: {prediction.sampleCount} кейсов (уверенность: {prediction.confidence}).
-                </div>
-                <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
-                  <button className="act-btn primary" onClick={exportForecastMd}>⬇ Отчёт прогноза (.md)</button>
-                  <button className="act-btn" onClick={() => window.print()}>🖨 Печать / PDF</button>
-                </div>
-              </div>
+        <div className="two-col">
+          <div className="card">
+            <h3>📈 Оценка риска и сценарий</h3>
+            <div className="muted" style={{ marginBottom: 8 }}>
+              {districtFilter !== "Все"
+                ? `Расчёт по выборке: ${districtFilter}${regionFilter !== "Все" ? " / " + regionFilter : ""} (${forecastBase.length} кейсов).`
+                : `Расчёт по общей базе (${forecastBase.length} кейсов).`}
             </div>
-
+            <div className="form-grid">
+              <label className="field">Категория ВС
+                <select value={forecastParams.category} onChange={e => setForecastParams(p => ({ ...p, category: e.target.value }))}>
+                  {CATEGORIES.filter(c => c !== "Все").map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+              </label>
+              <label className="field">Этап полёта
+                <select value={forecastParams.phase} onChange={e => setForecastParams(p => ({ ...p, phase: e.target.value }))}>
+                  {PHASES.filter(p => p !== "Все").map(p => <option key={p} value={p}>{p}</option>)}
+                </select>
+              </label>
+              <label className="field">Тип эксплуатанта
+                <select value={forecastParams.operatorType} onChange={e => setForecastParams(p => ({ ...p, operatorType: e.target.value }))}>
+                  {["Регулярный перевозчик", "Региональный перевозчик", "Авиация спецприменения", "Государственная / спец", "Малая авиация", "Испытания", "Все"]
+                    .map(o => <option key={o} value={o}>{o}</option>)}
+                </select>
+              </label>
+              <label className="field">Опыт экипажа
+                <select value={forecastParams.crewExp} onChange={e => setForecastParams(p => ({ ...p, crewExp: e.target.value }))}>
+                  <option value="Низкий (<500 ч)">Низкий (&lt;500 ч)</option>
+                  <option value="Средний (500–2000 ч)">Средний (500–2000 ч)</option>
+                  <option value="Высокий (>2000 ч)">Высокий (&gt;2000 ч)</option>
+                </select>
+              </label>
+              <label className="field">Рельеф / среда
+                <select value={forecastParams.terrain} onChange={e => setForecastParams(p => ({ ...p, terrain: e.target.value }))}>
+                  <option value="Равнина">Равнина</option>
+                  <option value="Горная местность">Горная местность</option>
+                  <option value="Вода">Вода / побережье</option>
+                </select>
+              </label>
+              <label className="field">Сезон
+                <select value={forecastParams.season} onChange={e => setForecastParams(p => ({ ...p, season: e.target.value }))}>
+                  <option value="Зима">Зима</option>
+                  <option value="Весна">Весна</option>
+                  <option value="Лето">Лето</option>
+                  <option value="Осень">Осень</option>
+                </select>
+              </label>
+            </div>
+            <div style={{ marginTop: 10, fontSize: 12, color: "#8b949e" }}>Погодные / средовые условия:</div>
             <div>
-              <div className="card">
-                <h3>Главные драйверы риска</h3>
-                <div className="hint-box">
-                  Число — это <b>взвешенный вклад фактора</b> в исторических аналогах (совпадение с выбранным сценарием повышает вес кейса).
-                  В скобках — <b>доля фактора</b> в сумме всех учтённых факторов, после точки — <b>число кейсов</b>.
-                  Это не вероятность и не проценты аварийности, а показатель того, какие причины чаще всего сочетаются с данным сценарием.
-                </div>
-                <BarList data={prediction.drivers} color="#f85149" showShare={true} />
+              {["Туман", "Низкая облачность", "Обледенение", "Снег", "Метель", "Гроза", "Ливень", "Ветер", "Ночь", "Горная местность", "Вода"].map(w => (
+                <span key={w} className={"tag" + (forecastParams.weatherFlags.includes(w) ? " active" : "")}
+                      onClick={() => toggleWeatherFlag(w)}>{w}</span>
+              ))}
+            </div>
+            <div style={{ marginTop: 14 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 700 }}>
+                <span>Индекс риска (относительный)</span>
+                <span style={{ color: riskColor }}>{prediction.score} / 100</span>
               </div>
-              <div className="card">
-                <h3>Тренд и прогноз тяжести по годам (* — прогноз)</h3>
-                <svg viewBox="0 0 420 160" style={{ width: "100%", height: "auto", background: "#0d1117", borderRadius: 8, border: "1px solid #30363d" }}>
-                  {(() => {
-                    const tr = prediction.trend || [];
-                    if (!tr.length) return null;
-                    const maxV = Math.max(4, ...tr.map(t => t.value));
-                    const pts = tr.map((t, i) => {
-                      const x = 30 + (i / Math.max(1, tr.length - 1)) * 360;
-                      const y = 135 - (t.value / maxV) * 105;
-                      return { x, y, ...t };
-                    });
-                    return (
-                      <>
-                        {[0, 0.5, 1].map((f, i) => (
-                          <line key={i} x1="25" y1={135 - f * 105} x2="400" y2={135 - f * 105} stroke="#21262d" />
-                        ))}
-                        <polyline fill="none" stroke="#58a6ff" strokeWidth="2.2" points={pts.map(p => `${p.x},${p.y}`).join(" ")} />
-                        {pts.map((p, i) => (
-                          <g key={i}>
-                            <circle cx={p.x} cy={p.y} r="4" fill={p.forecast ? "#d29922" : "#58a6ff"} />
-                            <text x={p.x} y={p.y - 8} textAnchor="middle" fill="#c9d1d9" fontSize="9">{p.value}</text>
-                            <text x={p.x} y="150" textAnchor="middle" fill="#8b949e" fontSize="9">{p.year}</text>
-                          </g>
-                        ))}
-                      </>
-                    );
-                  })()}
-                </svg>
+              <div className="risk-meter">
+                <div className="risk-fill" style={{ width: prediction.score + "%", background: riskColor }}></div>
               </div>
-              <div className="card">
-                <h3>Исторические аналоги сценария</h3>
-                {prediction.analogs.map(inc => (
-                  <div key={inc.id} className="inc-item" style={{ marginBottom: 6 }}
-                       onClick={() => { setSelectedId(inc.id); setTab("map"); }}>
-                    <div className="inc-top">
-                      <span>{inc.aircraftType}</span>
-                      <span className={"sev sev-" + inc.severity}>{inc.fatalities > 0 ? inc.fatalities + " погиб." : "без погибших"}</span>
-                    </div>
-                    <div className="inc-meta">{inc.date} · {inc.locationName} · {inc.phase}</div>
-                  </div>
-                ))}
+              <div className="muted">
+                Вероятность тяжёлого исхода по историческим аналогам: <b>{prediction.probability}%</b> · выборка: {prediction.sampleCount} кейсов (уверенность: {prediction.confidence}).
+              </div>
+              <div style={{ marginTop: 10, display: "flex", gap: 8, flexWrap: "wrap" }}>
+                <button className="act-btn primary" onClick={exportForecastMd}>⬇ Отчёт прогноза (.md)</button>
+                <button className="act-btn" onClick={() => window.print()}>🖨 Печать / PDF</button>
               </div>
             </div>
           </div>
-        </>
+
+          <div>
+            <div className="card">
+              <h3>Главные драйверы риска</h3>
+              <div className="hint-box">
+                Число — это <b>взвешенный вклад фактора</b> в исторических аналогах (совпадение с выбранным сценарием повышает вес кейса).
+                В скобках — <b>доля фактора</b> в сумме всех учтённых факторов, после точки — <b>число кейсов</b>.
+                Это не вероятность и не проценты аварийности, а показатель того, какие причины чаще всего сочетаются с данным сценарием.
+              </div>
+              <BarList data={prediction.drivers} color="#f85149" showShare={true} />
+            </div>
+            <div className="card">
+              <h3>Тренд и прогноз тяжести по годам (* — прогноз)</h3>
+              <svg viewBox="0 0 420 160" style={{ width: "100%", height: "auto", background: "#0d1117", borderRadius: 8, border: "1px solid #30363d" }}>
+                {(() => {
+                  const tr = prediction.trend || [];
+                  if (!tr.length) return null;
+                  const maxV = Math.max(4, ...tr.map(t => t.value));
+                  const pts = tr.map((t, i) => {
+                    const x = 30 + (i / Math.max(1, tr.length - 1)) * 360;
+                    const y = 135 - (t.value / maxV) * 105;
+                    return { x, y, ...t };
+                  });
+                  return (
+                    <>
+                      {[0, 0.5, 1].map((f, i) => (
+                        <line key={i} x1="25" y1={135 - f * 105} x2="400" y2={135 - f * 105} stroke="#21262d" />
+                      ))}
+                      <polyline fill="none" stroke="#58a6ff" strokeWidth="2.2" points={pts.map(p => `${p.x},${p.y}`).join(" ")} />
+                      {pts.map((p, i) => (
+                        <g key={i}>
+                          <circle cx={p.x} cy={p.y} r="4" fill={p.forecast ? "#d29922" : "#58a6ff"} />
+                          <text x={p.x} y={p.y - 8} textAnchor="middle" fill="#c9d1d9" fontSize="9">{p.value}</text>
+                          <text x={p.x} y="150" textAnchor="middle" fill="#8b949e" fontSize="9">{p.year}</text>
+                        </g>
+                      ))}
+                    </>
+                  );
+                })()}
+              </svg>
+            </div>
+            <div className="card">
+              <h3>Исторические аналоги сценария</h3>
+              {prediction.analogs.map(inc => (
+                <div key={inc.id} className="inc-item" style={{ marginBottom: 6 }}
+                     onClick={() => { setSelectedId(inc.id); setTab("map"); }}>
+                  <div className="inc-top">
+                    <span>{inc.aircraftType}</span>
+                    <span className={"sev sev-" + inc.severity}>{inc.fatalities > 0 ? inc.fatalities + " погиб." : "без погибших"}</span>
+                  </div>
+                  <div className="inc-meta">{inc.date} · {inc.locationName} · {inc.phase}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
       )}
 
       {tab === "data" && (
@@ -1294,7 +1760,7 @@ function App() {
           <div className="card">
             <h3>📥 Импорт отчётов МАК (JSON / CSV)</h3>
             <div className="muted" style={{ marginBottom: 8 }}>
-              Загрузите обновлённый файл <b>mak_incidents.json</b> (с координатами и факторами) через выбор файла или вставьте его содержимое в поле ниже.
+              Загрузите обновлённый файл <b>mak_incidents_all.json</b> (с координатами и факторами) через выбор файла или вставьте его содержимое в поле ниже.
             </div>
             <div className="file-row">
               <input type="file" accept=".json,.csv,.txt" onChange={handleFileUpload} />
@@ -1303,7 +1769,7 @@ function App() {
             <textarea
               rows="5"
               style={{ width: "100%", background: "#0d1117", border: "1px solid #30363d", color: "#e6edf3", borderRadius: 8, padding: 10, fontSize: 12 }}
-              placeholder='Вставьте сюда JSON из mak_incidents.json или CSV с заголовками...'
+              placeholder='Вставьте сюда JSON из mak_incidents_all.json или CSV с заголовками...'
               value={importText}
               onChange={e => setImportText(e.target.value)}
             />
